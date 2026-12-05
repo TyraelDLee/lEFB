@@ -1,6 +1,6 @@
-# PMDG Tablet 2
+# lEFB
 
-Extend your PMDG EFB in **Microsoft Flight Simulator 2024** with GSX Pro, BeyondATC, IniJetway, Landing Analysis, and Dispatch. Use the tablet in the cockpit, or view and control it from an iPad or another browser on your local network.
+Extend your EFB in **Microsoft Flight Simulator 2024** with GSX Pro, BeyondATC, IniJetway, Landing Analysis, and Dispatch. Use the tablet in the cockpit, or view and control it from an Android tablet or another browser on your local network.
 
 LAN access sends EFB page state and user input rather than a video stream. Aircraft functions continue to run in the simulator, so your remote device controls the selected cockpit tablet.
 
@@ -10,6 +10,7 @@ LAN access sends EFB page state and user input rather than a video stream. Aircr
 | --- | --- |
 | PMDG 737 | 737-600, 737-700, 737-800, and 737-900, including 737-900ER and the supplied variants |
 | PMDG 777 | 777-200ER, 777-200LR, 777-300ER, and 777F |
+| inibuilds | A380 |
 
 The installer supports **MSFS 2024 only**.
 
