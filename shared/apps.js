@@ -65,7 +65,7 @@ function installGsxRemoteHost(bus, env) {
 }
 
 function installRemoteApps(bus, env) {
-    const home = document.getElementById("HomeScreen");
+    const home = env.home || document.getElementById("HomeScreen");
     const content = document.getElementById("AppContent");
 
     if (!home || !content || document.getElementById("remote-app-launchers")) {
@@ -114,6 +114,7 @@ function installRemoteApps(bus, env) {
 
     apps.forEach(app => {
         const button = document.createElement("button");
+        button.setAttribute("data-lefb-app", app.id === "gsx_remote" ? "gsx" : app.id);
         const icon = document.createElement("img");
         // icon.src = base + "/Assets/" + (
         //     app.id === "gsx_remote" ? "gsx_remote_icon.png" : "batc_icon.png"

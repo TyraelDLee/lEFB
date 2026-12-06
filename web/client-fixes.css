@@ -1,4 +1,50 @@
 /* Browser-only presentation fixes; native EFB visibility and state stay authoritative. */
+/* Only mirrored extension launchers. Keep the aircraft's own buttons and running pages intact. */
+html.lefb-hide-gsx [data-lefb-app="gsx"],
+html.lefb-hide-batc [data-lefb-app="batc"],
+html.lefb-hide-landing [data-lefb-app="landing"],
+html.lefb-hide-jetway [data-lefb-app="jetway"],
+html.lefb-hide-dispatch [data-lefb-app="dispatch"],
+html.lefb-hide-dock #remote-app-launchers {display:none!important}
+/* Coherent can serialize a transparent button reset as background-image: none,
+   leaving desktop and mobile browsers free to paint their default button face.
+   Let every explicit aircraft background, including state colours, win. */
+@layer lefb-instrument-defaults {
+  :where(ini-efb-a380-int, ini-efb-a380-ext) button { background-color: transparent; }
+}
+/* Vertical navigation uses full-width, content-height rows in the cockpit.
+   In Chromium the horizontal tab flex rule instead expands them vertically. */
+:where(ini-efb-a380-int, ini-efb-a380-ext) .tabs--sidebar > .tabs__header {
+  justify-content: flex-start;
+  overflow-y: auto;
+}
+:where(ini-efb-a380-int, ini-efb-a380-ext) .tabs--sidebar > .tabs__header > .tab-item {
+  flex: none;
+  align-self: stretch;
+}
+/* A380 Enroute Charts can show the aircraft marker even when every basemap tile
+   failed. Keep the status within the map and clear it as soon as imagery loads. */
+:where(ini-efb-a380-int, ini-efb-a380-ext) .page-charts .leaflet-container:not([data-lefb-aerial]):has(img.leaflet-tile[data-efb-lan-tile="failed"]):not(:has(img.leaflet-tile[data-efb-lan-tile-display="loaded"], img.leaflet-tile-loaded:not([data-efb-lan-tile])))::after {
+  content: "Map tiles unavailable on LAN";
+  position: absolute;
+  bottom: .75em;
+  left: .75em;
+  z-index: 800;
+  padding: .35em .7em;
+  border-radius: .25em;
+  background: rgba(24, 30, 35, .9);
+  color: white;
+  font: 2rem/1.3 Arial, sans-serif;
+  pointer-events: none;
+}
+.efb-lan-map-slot {position:fixed;inset:auto;z-index:800;background:#383e42;overflow:hidden}
+.efb-lan-map-slot > iframe {display:block;width:100%;height:100%;border:0}
+.efb-lan-map-slot[hidden] {display:none!important}
+.efb-lan-map-app {position:fixed;inset:auto;z-index:2000}
+.lefb-ini-local-map .ini-efb .menu-bar .left-section .lefb-back {display:flex!important;visibility:visible!important}
+.efb-lan-vector-mode #efb_dashboard_map_container > .leaflet-container::after {display:none!important}
+.efb-lan-vector-mode #efb_dashboard_map_container > .leaflet-container .leaflet-pane {visibility:hidden}
+.efb-lan-vector-mode #efb_dashboard_map_container > .leaflet-container .leaflet-control-container {visibility:hidden}
 .custom-select .fa-angle-down::before {
   content: "" !important;
   display: inline-block;
@@ -14,6 +60,17 @@
   -webkit-user-select: none;
   user-select: none;
 }
+.ini-efb .charts-chart-viewer__image, .ini-efb .tab-enroute .leaflet-container {touch-action:none;}
+.ini-efb .charts-chart-viewer__image .pan-container img {-webkit-user-drag:none;user-select:none}
+.ini-efb .page-dashboard__body .sidebar.lefb-scroll {
+  min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;
+  scrollbar-width:none;overscroll-behavior:contain;touch-action:pan-y;
+}
+.ini-efb .sidebar.lefb-scroll .dashboard-button {min-width:0;max-width:100%;touch-action:pan-y}
+.ini-efb .sidebar.lefb-scroll::-webkit-scrollbar {display:none;width:0;height:0}
+.ini-efb .charts-chart-viewer, .ini-efb .navigraph-map__map {overflow:hidden;}
+.ini-efb .menu-bar :is(.btn--back,.btn--hamburger) > * {pointer-events:none;}
+.ini-efb .menu-bar :is(.btn--back,.btn--hamburger) {touch-action:manipulation;}
 /* PMDG shows/hides this element. Rotate only its glyph, not the positioned block. */
 #efb_navigraph_chart_loading,
 #efb_navigraph_searchbutton .fa-spinner.fa-spin {
@@ -31,10 +88,9 @@
   to { transform: rotate(360deg); }
 }
 
-/* LAN-only notice. The Leaflet root already provides the positioned map viewport;
-   keeping this outside its transformed panes prevents rotation/panning of text. */
-.efb-lan-navi-mode #efb_dashboard_map_container > .leaflet-container::after {
-  content: "NAVI MAP INOP";
+/* Keep the message outside Leaflet's transformed map panes. */
+.efb-lan-navi-mode #efb_dashboard_map_container > .leaflet-container:not(:has(img[data-efb-lan-tile-display="loaded"]))::after {
+  content: "Waiting for Navigraph map tiles…";
   position: absolute;
   left: 50%;
   top: 50%;
@@ -50,10 +106,13 @@
   pointer-events: none;
   user-select: none;
 }
+.efb-lan-navi-mode #efb_dashboard_map_container > .leaflet-container:has(img[data-efb-lan-tile="failed"], img[data-efb-lan-tile-display="error"]):not(:has(img[data-efb-lan-tile-display="loaded"]))::after {
+  content: "Navigraph tiles unavailable · Re-sync to retry";
+}
 /* Owned by the LAN client only; the simulator never receives these controls. */
 /* A backdrop filter makes fixed descendants relative to the short status bar.
    The bar is opaque already; remove that containing block in the LAN renderer. */
-#StatusBar { position: relative; z-index: auto; backdrop-filter: none; -webkit-backdrop-filter: none; }
+#StatusBar { position: relative; z-index: 3000; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 #autocruise_popup {
   position: fixed;
   z-index: 10000;
@@ -95,3 +154,27 @@
 /* A dedicated two-line label also avoids Safari shrink-to-fit differences. */
 #groundops_doors_management > span { max-width: 70%; white-space: pre-line !important; overflow-wrap: normal; word-break: normal; }
 button, .custom-select { touch-action: manipulation; }
+
+/* Permit one-finger chart scrolling while custom two-finger gestures own zoom. */
+#efb_navigraph_chart_container_scroll {touch-action:pan-x pan-y}
+
+/* The simulator supplies these viewport defaults through common.css, which is
+   not a package asset. Preserve percentage heights in a regular browser. */
+html, body {height:100%;width:100%;margin:0}
+pmdg-tablet {display:block;height:var(--efb-lan-view-height,100%);width:var(--efb-lan-view-width,100%)}
+.efb-lan-map-error {position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#383e42;color:#f0c46a;font:24px/1.4 Arial,sans-serif;text-align:center;pointer-events:none}
+.efb-lan-map-error[hidden] {display:none!important}
+
+/* The A380's flight plan, symbols and controls sit above the native aerial image. */
+[data-lefb-aerial] {isolation:isolate;overflow:hidden}
+[data-lefb-airport-surface] .leaflet-tile-pane {visibility:hidden;}
+[data-lefb-aerial-image]::before {
+  content:"";position:absolute;pointer-events:none;z-index:0;
+  left:var(--lefb-map-x);top:var(--lefb-map-y);transform:translate(-50%,-50%);
+  translate:var(--lefb-pan,none);
+  width:var(--lefb-map-w);height:var(--lefb-map-h);background:var(--lefb-aerial) center/100% 100% no-repeat;
+}
+[data-lefb-aerial]::after {
+  content:attr(data-lefb-aerial);position:absolute;bottom:4px;left:5px;z-index:450;pointer-events:none;
+  color:white;background:rgba(20,30,38,.8);padding:2px 6px;border-radius:3px;font:12px/1.4 Arial,sans-serif;
+}

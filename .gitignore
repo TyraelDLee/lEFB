@@ -9,3 +9,5 @@ README_local.md
 TEST-REPORT_local.md
 .idea/
 README.updated.md
+*.bak
+*.ps1

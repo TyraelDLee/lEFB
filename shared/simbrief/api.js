@@ -4,24 +4,25 @@
  'use strict';
  var PREFIX='NAVIGRAPH_SIMBRIEF_EFB_DATASTORE_';
  function fault(message,status){var e=new Error(message);e.status=status || 0;return e;}
+ function loginFault(message,reason){var e=fault(message,reason==='signed-out'?401:0);e.loginReason=reason||'unavailable';return e;}
  function encode(data){return Object.keys(data || {}).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(String(data[k]));}).join('&');}
  function Client(authChanged){
   var listener=null,ready=null,pending={},seq=0,dead=false,requests=[];
-  function receive(raw,failed){try{var d=typeof raw==='string'?JSON.parse(raw):raw,e=d&&pending[d.uuid];if(!e)return;delete pending[d.uuid];clearTimeout(e.timer);if(failed)e.reject(fault('Official SimBrief login store is unavailable.'));else e.resolve(d.result);}catch(_){} }
+  function receive(raw,failed){try{var d=typeof raw==='string'?JSON.parse(raw):raw,e=d&&pending[d.uuid];if(!e)return;delete pending[d.uuid];clearTimeout(e.timer);if(failed)e.reject(loginFault('Official SimBrief login store is unavailable.'));else e.resolve(d.result);}catch(_){} }
   function connect(){
    if(ready)return ready;
-   ready=new Promise(function(resolve,reject){var expired=false,t=setTimeout(function(){expired=true;reject(fault('Open the official SimBrief app once, then reconnect here.'));},5000);
+   ready=new Promise(function(resolve,reject){var expired=false,t=setTimeout(function(){expired=true;reject(loginFault('Simulator login service did not respond.'));},5000);
     try{listener=root.RegisterViewListener('JS_LISTENER_COMM_BUS',function(){setTimeout(function(){if(expired || dead)return;listener.on(PREFIX+'RESULT',function(raw){receive(raw,false);});listener.on(PREFIX+'ERROR',function(raw){receive(raw,true);});clearTimeout(t);resolve();},0);});}
-    catch(_){clearTimeout(t);reject(fault('Simulator login service unavailable.'));}
+    catch(_){clearTimeout(t);reject(loginFault('Simulator login service unavailable.'));}
    }).catch(function(e){if(listener&&listener.unregister)listener.unregister();ready=null;listener=null;throw e;});return ready;
   }
   async function token(){
    await connect();if(dead)throw fault('Request cancelled.');
-   var result=await new Promise(function(resolve,reject){var id='pmdg-sb-'+Date.now()+'-'+(++seq)+'-'+Math.random().toString(36).slice(2);pending[id]={resolve:resolve,reject:reject,timer:setTimeout(function(){delete pending[id];reject(fault('Open the official SimBrief app to sign in or refresh its login, then reconnect here.'));},5000)};
-    function fail(){if(pending[id]){clearTimeout(pending[id].timer);delete pending[id];reject(fault('Shared login could not be read.'));}}
+   var result=await new Promise(function(resolve,reject){var id='pmdg-sb-'+Date.now()+'-'+(++seq)+'-'+Math.random().toString(36).slice(2);pending[id]={resolve:resolve,reject:reject,timer:setTimeout(function(){delete pending[id];reject(loginFault('The official SimBrief EFB app did not respond.'));},5000)};
+    function fail(){if(pending[id]){clearTimeout(pending[id].timer);delete pending[id];reject(loginFault('Shared login could not be read.'));}}
     try{var task=listener.call('COMM_BUS_WASM_CALLBACK',PREFIX+'GET_KEY',JSON.stringify({uuid:id,params:{key:'NG_SIMBRIEF_ACCESS_TOKEN'}}));if(task&&task.catch)task.catch(fail);}catch(_){fail();}
    });
-   if(!result || typeof result.value!=='string' || !result.value)throw fault('Sign in with the official SimBrief app, then reconnect here.',401);
+   if(!result || typeof result.value!=='string' || !result.value)throw loginFault('Sign in with the official SimBrief EFB app.','signed-out');
    return result.value;
   }
   function allowed(method,path){
@@ -45,7 +46,8 @@
      if(method==='POST'||method==='PUT')xhr.setRequestHeader('Content-Type','application/x-www-form-urlencoded; charset=UTF-8');
      xhr.onprogress=progress;
      xhr.onload=function(){progress();if(xhr.status<200 || xhr.status>=300){
-      var message=xhr.status===401?'Login expired. Open the official SimBrief app to refresh, then reconnect.':'SimBrief returned HTTP '+xhr.status+'.';
+      var message=xhr.status===401?'Login expired. Open the official SimBrief app to refresh, then reconnect.':'SimBrief returned HTTP '+xhr.status+' for '+method+' '+path+'.';
+      if(xhr.status>=500&&!String(xhr.responseText||'').trim())message+=' The server returned an empty response.'+(path==='/routes/generate'?' Choose a suggested route or retry later.':' Retry later.');
       if(xhr.status!==401){try{var detail=JSON.parse(xhr.responseText).message;if(typeof detail==='string'){if(access)detail=detail.split(access).join('[redacted]');message+=' '+detail.slice(0,240);}}catch(_){}}
       if(method!=='GET')message+=' The change may not be confirmed. Refresh the server list before retrying.';end(fault(message,xhr.status));return;}
       if(method==='DELETE'&&!xhr.responseText){end(null,{});return;}if(options.text){end(null,xhr.responseText);return;}try{end(null,JSON.parse(xhr.responseText));}catch(_){end(fault('SimBrief returned an unexpected response.'));}
@@ -59,10 +61,16 @@
    options=options || {};if(!allowed(method,path))throw fault('Unsupported SimBrief request.');
    var publicRequest=path==='/airframes'||path==='/plan/inputs'||path.indexOf('/plan/progress/')===0;
    var access;
-   try{access=publicRequest?null:await token();var result=await request(method,path,data,access,options);if(!publicRequest&&authChanged)authChanged(true);return result;}catch(e){
+   try{
+    access=publicRequest?null:await token();
+    if(access&&options.onLoginRead)options.onLoginRead();
+    var result=await request(method,path,data,access,options);
+    if(!publicRequest&&authChanged)authChanged(true);
+    return result;
+   }catch(e){
     // Only safe reads may retry, and only if the official app replaced its token.
     if(e.status===401&&method==='GET'&&!publicRequest&&access){try{var updated=await token();if(updated!==access){var retry=await request(method,path,data,updated,options);if(authChanged)authChanged(true);return retry;}}catch(refreshError){e=refreshError;}}
-    if(e.status===401&&authChanged)authChanged(false);
+    if(!publicRequest&&authChanged&&(e.loginReason||e.status===401))authChanged(false,e.loginReason||'expired');
     throw e;
    }
   };

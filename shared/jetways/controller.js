@@ -94,7 +94,11 @@
   if(!this.active || !this.bound || d.loading || (Object.keys(d.pending).length && reconcile!==true))return;
   this.updateLocation();
   d.error='';d.notice='';
-  if(!d.enabled || d.ready<3 || d.onRunway){this.emit();return;}
+  // The official app requests data on entry before READY_STATE reaches 3.
+  // DoorDataResponse publishes MIN_DOOR_Y, which the airport can need during
+  // initialization. Waiting for Ready here can prevent that handshake entirely.
+  // Only actual movement commands require Ready (see available/summon).
+  if(!d.enabled || d.onRunway){this.emit();return;}
   d.loading=true;d.gotJetways=false;d.gotDoors=false;this.requestedAt=Date.now();this.emit();
   function fail(){d.loading=false;d.error='Airport did not accept the data request. Try Refresh.';self.emit();}
   this.call('JetwayVersionNumberRequest','',function(){});
@@ -107,7 +111,7 @@
   var key=[d.enabled,d.ready>=3,d.onRunway].join(':');this.lastKey=key;
   if(key!==old){
    if(!d.enabled || d.ready<3 || d.onRunway){d.loading=false;d.gotJetways=false;d.gotDoors=false;d.jetways=[];d.doors=[];d.pending={};d.assignments={};}
-   else this.refresh(true);
+   if(d.enabled && !d.onRunway)this.refresh(true);
    this.emit();
   }
   if(d.loading && Date.now()-this.requestedAt>10000){d.loading=false;d.error='No response from the airport module. Try Refresh.';this.emit();}

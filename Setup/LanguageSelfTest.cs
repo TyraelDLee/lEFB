@@ -47,6 +47,10 @@ internal static class LanguageSelfTest {
             Check(textWidth+8<=button.ClientSize.Width,"English button text fits: "+button.Text);
         }
         var caption=controls.OfType<Label>().Single(c=>c.Text=="Language");Check(caption.Left>=0,"Language label stays inside header");
+        form.PreviewNavigraphTab();Application.DoEvents();form.PerformLayout();
+        Check(controls.OfType<Button>().Where(c=>c.Visible).All(c=>!Regex.IsMatch(c.Text,@"[\u4e00-\u9fff]")),"Navigraph controls are translated to English");
+        Check(controls.OfType<Label>().Where(c=>c.Visible).All(c=>!Regex.IsMatch(c.Text,@"[\u4e00-\u9fff]")),"Navigraph status and guidance are translated to English");
+        CheckSpacing(controls,key);
         Ui.Set("en");
     }
     static void CheckSpacing(Control[] controls,TextBox key){

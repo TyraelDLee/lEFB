@@ -19,6 +19,8 @@
   <script>
     (function () {
       var modern = window.CSS && CSS.supports && CSS.supports("width", "clamp(1px,1px,1px)");
+      if (modern && window.parent !== window && /^\/assets\//i.test(location.pathname))
+        document.documentElement.classList.add("lefb-lan");
       if (modern) { return; }
       var de = document.documentElement;
       de.className += " legacy";

@@ -5,72 +5,116 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Security.Cryptography;
-using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.RateLimiting;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
 
 var root = AppContext.BaseDirectory;
+if(args.Length==2 && args[0]=="--navigraph-self-test") {Environment.ExitCode=await NavigraphSelfTest.RunAsync(args[1]);return;}
 var configPath = args.SkipWhile(x => x != "--config").Skip(1).FirstOrDefault() ?? Path.Combine(root, "bridge.json");
 try { await Run(); }
 catch (Exception e) { Directory.CreateDirectory(Path.Combine(root,"logs")); await File.AppendAllTextAsync(Path.Combine(root,"logs","bridge.log"), $"{DateTimeOffset.Now:o} {e}\n"); Environment.ExitCode=1; }
 async Task Run() {
  var cfg = JsonSerializer.Deserialize<Config>(File.ReadAllText(configPath), new JsonSerializerOptions {PropertyNameCaseInsensitive=true}) ?? throw new Exception("bridge.json is empty");
- if (cfg.Port is <1024 or >65535 || cfg.GsxPort is <1 or >65535 || cfg.BatcPort is <1 or >65535 || !Regex.IsMatch(cfg.PairingKey,@"\A[0-9]{4}\z") || cfg.HostKey.Length <32) throw new Exception("Invalid port or keys in bridge.json (PairingKey must be four digits; update using the installer)");
+ if (cfg.Port is <1024 or >65535 || cfg.GsxPort is <1 or >65535 || cfg.BatcPort is <1 or >65535 || cfg.HostKey is not { Length: >= 32 }) throw new Exception("Invalid port or host key in bridge.json");
  if (!IPAddress.TryParse(cfg.BindAddress,out _)) throw new Exception("BindAddress must be an IP address");
  var assets=Path.GetFullPath(Path.Combine(cfg.PackagePath,"html_ui"));
+ var nativeAssets=new Dictionary<string,string>(cfg.TabletAssetRoots,StringComparer.OrdinalIgnoreCase);
  if (!Directory.Exists(assets)) throw new Exception("EFB package not found: "+assets);
  using var mutex=new Mutex(true,"Local\\EfbV2LanBridge-"+cfg.Port,out var owns); if(!owns)return;
  SynchronizeHostConfig(cfg);
  var builder=WebApplication.CreateBuilder(new WebApplicationOptions {Args=[],ContentRootPath=root});
  builder.Logging.ClearProviders();
  builder.Services.Configure<HostOptions>(o=>o.ShutdownTimeout=TimeSpan.FromSeconds(5));
- builder.Services.AddRateLimiter(o=>{o.RejectionStatusCode=429;o.AddFixedWindowLimiter("pair",l=>{l.PermitLimit=5;l.Window=TimeSpan.FromMinutes(1);l.QueueLimit=0;});});
  builder.WebHost.UseKestrel(o=>o.Listen(IPAddress.Parse(cfg.BindAddress),cfg.Port));
  var app=builder.Build();
+ await using var navigraph=new NavigraphSession(Path.GetDirectoryName(Path.GetFullPath(configPath))!);
+ using var navigraphProxy=new NavigraphProxy(navigraph);
+ var lanAccess = new LanAccess();
+ app.Use(async (context, next) =>
+ {
+  if (!lanAccess.Allows(context))
+  {
+   context.Response.StatusCode = 403;
+   return;
+  }
+  context.Response.Headers.XContentTypeOptions = "nosniff";
+  context.Response.Headers.CacheControl = "no-store";
+  await next();
+ });
  app.UseWebSockets(new WebSocketOptions {KeepAliveInterval=TimeSpan.FromSeconds(20)});
- app.UseRateLimiter();
  var hosts=new ConcurrentDictionary<string,Peer>(); var clients=new ConcurrentDictionary<Guid,Peer>();
+ var parkedArtwork=new Dictionary<string,Dictionary<string,NativeResources.Resource>>();
  var contentTypes=new FileExtensionContentTypeProvider();
- // The short PIN is only for pairing; it must never authenticate a forged cookie.
- var sessionToken=Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(cfg.HostKey),Encoding.UTF8.GetBytes("efb-session-v1:"+cfg.PairingKey)));
- bool Paired(HttpContext c)=>c.Request.Cookies["efb-pair"]==sessionToken;
- bool OriginOk(HttpContext c) { var o=c.Request.Headers.Origin.ToString(); return Uri.TryCreate(o,UriKind.Absolute,out var u) && u.Authority.Equals(c.Request.Host.Value,StringComparison.OrdinalIgnoreCase); }
+ bool OriginOk(HttpContext c) { var o=c.Request.Headers.Origin.ToString(); return Uri.TryCreate(o,UriKind.Absolute,out var u) && u.Scheme==c.Request.Scheme && u.Authority.Equals(c.Request.Host.Value,StringComparison.OrdinalIgnoreCase); }
  async Task Send(Peer p,object obj) { try { await p.Send(JsonSerializer.Serialize(obj)); } catch { p.Socket.Abort(); } }
+ // One preference for both instruments. Serialize initial delivery and edits
+ // so a late connection can never replay an older mask after a broadcast.
+ var appsPath=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath))!,"installed-apps.json");
+ int? installedApps=null;
+ try {
+  if(File.Exists(appsPath) && int.TryParse(File.ReadAllText(appsPath),out int stored) && stored is >=0 and <=31)
+   installedApps=stored;
+ } catch(Exception e) when(e is IOException or UnauthorizedAccessException) { Debug.WriteLine(e); }
+ using var appsGate=new SemaphoreSlim(1);
+ async Task SyncApps(Peer peer,int? requested=null,int bits=0) {
+  await appsGate.WaitAsync();
+  try {
+   object State(bool failed=false,bool ack=true)=>new {type="apps",mask=installedApps??31,saved=installedApps.HasValue,failed,ack=ack && bits!=0};
+   // A zero bit set imports a pre-sync client's preference only once.
+   if(requested==null || (bits==0 && (installedApps.HasValue || requested==31))) {
+    await Send(peer,State());return;
+   }
+   int next=bits==0 ? requested.Value : ((installedApps??31)&~bits)|(requested.Value&bits);
+   if(next==installedApps){await Send(peer,State());return;}
+   try {
+    await File.WriteAllTextAsync(appsPath+".tmp",next.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    File.Move(appsPath+".tmp",appsPath,true);
+   } catch(Exception e) when(e is IOException or UnauthorizedAccessException) {
+    await Send(peer,State(true));return;
+   }
+   installedApps=next;
+   await Task.WhenAll(hosts.Values.Concat(clients.Values).Select(p=>Send(p,State(ack:p==peer))));
+  } finally { appsGate.Release(); }
+ }
  async Task Notify(string side,object obj) { foreach(var p in clients.Values.Where(p=>p.Side==side))await Send(p,obj); }
- app.Use(async (c,next)=> { c.Response.Headers.XContentTypeOptions="nosniff"; c.Response.Headers.CacheControl="no-store"; await next(); });
- app.MapGet("/health",()=>Results.Json(new {service="EFB v2 LAN",version="0.2.43",hosts=hosts.Keys}));
- app.MapGet("/session",(HttpContext c)=>Paired(c)?Results.Ok():Results.Unauthorized());
- app.MapGet("/diagnostics",(HttpContext c)=>Paired(c)?Results.Json(hosts.ToDictionary(h=>h.Key,h=>h.Value.Resources.Diagnostics())):Results.Unauthorized());
+ async Task MapSubscribers(string side) {if(hosts.TryGetValue(side,out var h))await Send(h,new{type="map-subscribers",count=clients.Values.Count(p=>p.Side==side&&p.MapInterested)});}
+ app.MapGet("/health",()=>Results.Json(new {service="EFB v2 LAN",version="1.0.0",hosts=hosts.Keys}));
+ var diagram = new AirportDiagram();
+ app.MapGet("/airport-map/{level:int}/{x:int}/{y:int}.svg", diagram.Get);
+ NavigraphEndpoints.Map(app,navigraph,navigraphProxy,root);
+ app.MapGet("/diagnostics",()=>Results.Json(hosts.ToDictionary(h=>h.Key,h=>h.Value.Resources.Diagnostics())));
  app.MapGet("/resources/{side}/{epoch}/{id}",(HttpContext c,string side,string epoch,string id)=>{
-  if(!Paired(c))return Results.Unauthorized();
   if(!hosts.TryGetValue(side,out var host))return Results.NotFound();
   NativeResources.Resource? resource;try{resource=host.Resources.Get(epoch,id);}catch(JsonException){return Results.NotFound();}
   if(resource==null)return Results.NotFound();
+  // Each gauge load gets a new epoch and each resource a non-recycled id.
+  if(resource.Artwork)c.Response.Headers.CacheControl="private, max-age=3600, immutable";
   c.Response.Headers.ContentSecurityPolicy="sandbox; default-src 'none'; style-src 'unsafe-inline'";
   return Results.File(resource.Data,resource.Mime);
  });
- app.MapPost("/pair",async c=> {
-  if(!OriginOk(c)){c.Response.StatusCode=403;return;}
-  if(c.Request.ContentLength>1024){c.Response.StatusCode=413;return;}
-  var input=await c.Request.ReadFromJsonAsync<PairRequest>();
-  if(input?.Key!=cfg.PairingKey){await Task.Delay(500);c.Response.StatusCode=401;return;}
-  c.Response.Cookies.Append("efb-pair",sessionToken,new CookieOptions{HttpOnly=true,SameSite=SameSiteMode.Strict,MaxAge=TimeSpan.FromDays(30),Path="/"});
-  await c.Response.WriteAsJsonAsync(new {ok=true});
- }).RequireRateLimiting("pair");
  app.MapGet("/",()=>Results.File(Path.Combine(root,"web","index.html"),"text/html"));
+ app.MapGet("/client-pinch.js",()=>Results.File(Path.Combine(root,"web","client-pinch.js"),"text/javascript"));
+ app.MapGet("/client-maps.js",()=>Results.File(Path.Combine(root,"web","client-maps.js"),"text/javascript"));
  app.MapGet("/client.js",()=>Results.File(Path.Combine(root,"web","client.js"),"text/javascript"));
+ app.MapGet("/quick.js",()=>Results.File(Path.Combine(root,"web","quick.js"),"text/javascript"));
+ app.MapGet("/quick.css",()=>Results.File(Path.Combine(root,"web","quick.css"),"text/css"));
+ foreach(var icon in new[]{"home","gsx","batc","landing","jetway","dispatch"})
+   app.MapGet("/quick/"+icon+".svg",()=>Results.File(Path.Combine(root,"web","quick",icon+".svg"),"image/svg+xml"));
  app.MapGet("/client-gestures.js",()=>Results.File(Path.Combine(root,"web","client-gestures.js"),"text/javascript"));
  app.MapGet("/client.css",()=>Results.File(Path.Combine(root,"web","client.css"),"text/css"));
  app.MapGet("/lan-controls.css",()=>Results.File(Path.Combine(root,"web","lan-controls.css"),"text/css"));
  app.MapGet("/client-fixes.css",()=>Results.File(Path.Combine(root,"web","client-fixes.css"),"text/css"));
  app.MapGet("/assets/{**file}",async c=> {
-  if(!Paired(c)){c.Response.StatusCode=401;return;}
   // Older native adapters may send /assets//Pages/... from PMDG's coui URL.
-  var relative=(Convert.ToString(c.Request.RouteValues["file"])??"").TrimStart('/');
+  var relative=(Convert.ToString(c.Request.RouteValues["file"])??"").Replace('\\','/').TrimStart('/');
   var file=Path.GetFullPath(Path.Combine(assets,relative.Replace('/',Path.DirectorySeparatorChar)));
-  if(!file.StartsWith(assets+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) || relative.Contains("lan-bridge",StringComparison.OrdinalIgnoreCase) || relative.EndsWith("/airlabs-settings.json",StringComparison.OrdinalIgnoreCase) || !File.Exists(file)){c.Response.StatusCode=404;return;}
+  if(!file.StartsWith(assets+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)){c.Response.StatusCode=404;return;}
+  relative=Path.GetRelativePath(assets,file).Replace('\\','/');
+  if(relative.Split('/').Contains("lan-bridge",StringComparer.OrdinalIgnoreCase) || Path.GetFileName(file).Equals("airlabs-settings.json",StringComparison.OrdinalIgnoreCase)){c.Response.StatusCode=404;return;}
+  if(!File.Exists(file)){
+   var native=TabletAssets.Find(relative,nativeAssets);
+   if(native==null){c.Response.StatusCode=404;return;}
+   file=native;
+  }
   if(!contentTypes.TryGetContentType(file,out var mime)){c.Response.StatusCode=404;return;}
   c.Response.ContentType=mime;
   // The native clients still talk to their original backend. Proxying keeps 127.0.0.1
@@ -86,7 +130,7 @@ async Task Run() {
   await c.Response.SendFileAsync(file);
  });
  app.Map("/services/{service}",async c=> {
-  if(!Paired(c)||!OriginOk(c)||!c.WebSockets.IsWebSocketRequest){c.Response.StatusCode=403;return;}
+  if(!OriginOk(c)||!c.WebSockets.IsWebSocketRequest){c.Response.StatusCode=403;return;}
   var service=Convert.ToString(c.Request.RouteValues["service"]);if(service is not ("gsx" or "batc")){c.Response.StatusCode=404;return;}
   using var upstream=new ClientWebSocket();
   using var timeout=CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted,app.Lifetime.ApplicationStopping);timeout.CancelAfter(TimeSpan.FromSeconds(8));
@@ -99,10 +143,23 @@ async Task Run() {
   var role=Convert.ToString(c.Request.RouteValues["role"]);var side=c.Request.Query["side"].ToString().ToUpperInvariant();
   if(side is not ("CA" or "FO") || !c.WebSockets.IsWebSocketRequest){c.Response.StatusCode=400;return;}
   bool isHost=role=="host";
-  if(isHost ? !(c.Connection.RemoteIpAddress is {} ip && IPAddress.IsLoopback(ip) && c.Request.Query["key"]==cfg.HostKey) : role!="client" || !Paired(c)||!OriginOk(c)){c.Response.StatusCode=403;return;}
+  if(isHost ? !(c.Connection.RemoteIpAddress is {} ip && IPAddress.IsLoopback(ip.MapToNative()) && c.Request.Query["key"]==cfg.HostKey) : role!="client" || !OriginOk(c)){c.Response.StatusCode=403;return;}
   using var socket=await c.WebSockets.AcceptWebSocketAsync();var peer=new Peer(socket,side);var id=Guid.NewGuid();
-  if(isHost){if(hosts.TryGetValue(side,out var old))old.Socket.Abort();hosts[side]=peer;await Notify(side,new {type="host",online=true});await Send(peer,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});}
-  else {clients[id]=peer;await Send(peer,new {type="ping",now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()});await Send(peer,new {type="host",online=hosts.ContainsKey(side)});if(hosts.TryGetValue(side,out var h)){await Send(h,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});await Send(h,new {type="resync"});}}
+  if(isHost){
+   string[] ids=[];
+   var epoch=c.Request.Query["artworkEpoch"].ToString();
+   lock(parkedArtwork){
+    if(hosts.TryGetValue(side,out var old)){
+     parkedArtwork[side]=old.Resources.SaveArtwork();old.Socket.Abort();
+    }
+    if(parkedArtwork.Remove(side,out var saved))ids=peer.Resources.RestoreArtwork(epoch,saved);
+    hosts[side]=peer;
+   }
+   if(ids.Length>0)await Send(peer,new {type="artwork-ready",epoch,ids});
+   await SyncApps(peer);await Notify(side,new {type="host",online=true});
+   await Send(peer,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});await MapSubscribers(side);
+  }
+  else {clients[id]=peer;await SyncApps(peer);await Send(peer,new {type="ping",now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()});await Send(peer,new {type="host",online=hosts.ContainsKey(side)});if(hosts.TryGetValue(side,out var h)){await Send(h,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});await Send(h,new {type="resync"});}}
   try {
    while(socket.State==WebSocketState.Open) {
     var text=await Receive(socket,c.RequestAborted);if(text==null)break;
@@ -119,7 +176,15 @@ async Task Run() {
      else if(type=="pong") peer.LastSeen=DateTime.UtcNow;
     } else {
      if(type=="pong")peer.LastSeen=DateTime.UtcNow;
-     else if(type=="resync" && hosts.TryGetValue(side,out var h))await Send(h,new {type="resync"});
+     else if(type=="apps-set" && text.Length<=128 && peer.AllowAction()
+       && msg.TryGetProperty("mask",out var mask) && mask.ValueKind==JsonValueKind.Number && mask.TryGetInt32(out int valueMask) && valueMask is >=0 and <=31
+       && msg.TryGetProperty("bits",out var bits) && bits.ValueKind==JsonValueKind.Number && bits.TryGetInt32(out int changedBits) && changedBits is >=0 and <=31)
+      await SyncApps(peer,valueMask,changedBits);
+     else if(type=="map-interest" && text.Length<1024 && msg.TryGetProperty("active",out var interest) && interest.ValueKind is JsonValueKind.True or JsonValueKind.False && peer.AllowAction()) {
+      var value=interest.GetBoolean();if(value!=peer.MapInterested){peer.MapInterested=value;await MapSubscribers(side);}
+     }
+     else if(type=="resync" && hosts.TryGetValue(side,out var h))
+      await Send(h,new {type="resync",retryResources=msg.TryGetProperty("retryResources",out var retry) && retry.ValueKind==JsonValueKind.True});
      else if(type=="action" && hosts.TryGetValue(side,out var target)) {
       // Only bounded UI events for the current host session; no code/eval or arbitrary RPC.
       if(text.Length>32768 || msg.GetProperty("epoch").GetString()!=target.Epoch)continue;
@@ -127,7 +192,7 @@ async Task Run() {
       var age=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-stamp;
       if(age>3000 || age < -500)continue;
       var ev=msg.GetProperty("event").GetString();
-      if(ev is not ("tap" or "click" or "input" or "change" or "scroll" or "view-scroll" or "view-map" or "keydown" or "keyup" or "mousedown" or "mouseup" or "mousemove"))continue;
+      if(ev is not ("tap" or "ini-zoom" or "click" or "input" or "change" or "scroll" or "view-scroll" or "view-map" or "map-camera" or "view-map-zoom" or "view-chart-zoom" or "keydown" or "keyup" or "mousedown" or "mouseup" or "mousemove"))continue;
       if(!peer.AllowAction())continue;
       await Send(target,msg);
      }
@@ -135,8 +200,16 @@ async Task Run() {
    }
   }catch(Exception e) when(e is WebSocketException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException){}
   finally {
-   if(isHost){if(hosts.TryGetValue(side,out var h)&&h==peer){hosts.TryRemove(side,out _);await Notify(side,new {type="host",online=false});}}
-   else {clients.TryRemove(id,out _);if(hosts.TryGetValue(side,out var remaining))await Send(remaining,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});}
+   if(isHost){
+    bool removed=false;
+    lock(parkedArtwork){
+     if(hosts.TryGetValue(side,out var h)&&h==peer){
+      parkedArtwork[side]=peer.Resources.SaveArtwork();removed=hosts.TryRemove(side,out _);
+     }
+    }
+    if(removed)await Notify(side,new {type="host",online=false});
+   }
+   else {clients.TryRemove(id,out _);if(hosts.TryGetValue(side,out var remaining))await Send(remaining,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});await MapSubscribers(side);}
    socket.Abort();
   }
  });
@@ -177,6 +250,5 @@ static void SynchronizeHostConfig(Config cfg) {
  var info=new FileInfo(file);entry["size"]=info.Length;entry["date"]=info.LastWriteTimeUtc.ToFileTimeUtc();
  File.WriteAllText(layoutPath,layout.ToJsonString(new JsonSerializerOptions{WriteIndented=true}),new UTF8Encoding(false));
 }
-record PairRequest(string Key);
-class Config {public int Port{get;set;}=8385;public string BindAddress{get;set;}="0.0.0.0";public string PackagePath{get;set;}="";public string PairingKey{get;set;}="";public string HostKey{get;set;}="";public int GsxPort{get;set;}=8744;public int BatcPort{get;set;}=41716;}
-class Peer(WebSocket socket,string side){public WebSocket Socket=socket;public string Side=side;public string? Epoch;public NativeResources Resources=new();public DateTime LastSeen=DateTime.UtcNow;readonly SemaphoreSlim gate=new(1);DateTime interval=DateTime.UtcNow;int count;public bool AllowAction(){if(DateTime.UtcNow-interval>TimeSpan.FromSeconds(1)){interval=DateTime.UtcNow;count=0;}return ++count<=100;}public async Task Send(string text){await gate.WaitAsync();try{using var timeout=new CancellationTokenSource(5000);await Socket.SendAsync(Encoding.UTF8.GetBytes(text),WebSocketMessageType.Text,true,timeout.Token);}finally{gate.Release();}}}
+class Config {public int Port{get;set;}=8385;public string BindAddress{get;set;}="0.0.0.0";public string PackagePath{get;set;}="";public Dictionary<string,string> TabletAssetRoots{get;set;}=new();public string HostKey{get;set;}="";public int GsxPort{get;set;}=8744;public int BatcPort{get;set;}=41716;}
+class Peer(WebSocket socket,string side){public WebSocket Socket=socket;public string Side=side;public string? Epoch;public bool MapInterested;public NativeResources Resources=new();public DateTime LastSeen=DateTime.UtcNow;readonly SemaphoreSlim gate=new(1);DateTime interval=DateTime.UtcNow;int count;public bool AllowAction(){if(DateTime.UtcNow-interval>TimeSpan.FromSeconds(1)){interval=DateTime.UtcNow;count=0;}return ++count<=100;}public async Task Send(string text){await gate.WaitAsync();try{using var timeout=new CancellationTokenSource(5000);await Socket.SendAsync(Encoding.UTF8.GetBytes(text),WebSocketMessageType.Text,true,timeout.Token);}finally{gate.Release();}}}

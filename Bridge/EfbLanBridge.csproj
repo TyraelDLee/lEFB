@@ -1,3 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
- <PropertyGroup><TargetFramework>net9.0</TargetFramework><OutputType>WinExe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>EfbLanBridge</AssemblyName></PropertyGroup>
+ <PropertyGroup><Version>1.0.0</Version><InformationalVersion>1.0</InformationalVersion><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><TargetFramework>net9.0</TargetFramework><OutputType>WinExe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>lEFB</AssemblyName><Product>lEFB</Product><Description>lEFB</Description></PropertyGroup>
+  <ItemGroup><Compile Include="../maintenance/BrowserStorage.cs" Link="BrowserStorage.cs" /><Compile Include="../maintenance/NavigraphSettings.cs" Link="NavigraphSettings.cs" /></ItemGroup>
 </Project>

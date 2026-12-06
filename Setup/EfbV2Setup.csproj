@@ -2,8 +2,13 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net9.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-    <AssemblyName>EfbV2Setup</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.2.43</Version><Description>PMDG EFB v2 installer and LAN manager</Description>
+    <AssemblyName>lEFBSetup</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version><InformationalVersion>1.0</InformationalVersion><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><Product>lEFB</Product><Description>lEFB Setup</Description>
   </PropertyGroup>
+  <!-- Test and screenshot commands are for local development only. -->
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="*SelfTest.cs" />
+  </ItemGroup>
   <ItemGroup><EmbeddedResource Include="Strings.json" /></ItemGroup>
+  <ItemGroup><Compile Include="../maintenance/BrowserStorage.cs" Link="BrowserStorage.cs" /><Compile Include="../maintenance/NavigraphSettings.cs" Link="NavigraphSettings.cs" /></ItemGroup>
 </Project>

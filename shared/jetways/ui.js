@@ -51,6 +51,7 @@
   if(document.getElementById('ini_jetways'))return;
   var page=el('div','efb_page',null,document.getElementById('AppContent'));page.id='ini_jetways';page.style.display='none';var view=new View(page,env);
   var launcher=button('',document.getElementById('remote-app-launchers'),function(){bus.getPublisher().pub('current_app','ini_jetways');});launcher.setAttribute('aria-label','IniJetway');
+  launcher.setAttribute('data-lefb-app','jetway');
   var image=el('img','',null,launcher);image.src=base+'/jetways/icon.svg';image.alt='';el('span','','IniJetway',launcher);
   bus.getSubscriber().on('current_app').whenChanged().handle(function(app){var active=app==='ini_jetways';page.style.display=active?'flex':'none';view.selected=null;view.controller.activate(active);});
   return view;

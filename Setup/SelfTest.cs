@@ -63,6 +63,7 @@ internal static class SelfTest {
         var checks=new List<string>();var log=new List<string>();
         try {
             LanguageSelfTest.Run(root);checks.Add("Installer languages: system fallback, persisted override, bilingual messages and live switching without losing input or airport selections");
+            MaintenanceSelfTest.Run(root);checks.Add("旧管理器/缓存/旧备份清理，登录与安全数据保留，占用文件跳过及重试");
             ScanAirports(root);checks.Add("机场元数据扫描：Community/Community2024、Official2020/2024、流式缓存、去重来源、无配置路径、损坏文件与未识别包；不修改机场文件，不确认启用状态");
             checks.Add("排除 CUSTOM_AIRPORT_PATCH：覆盖 Community / Official / 流式 content、大小写和空格、补丁专有机场及真实机场加补丁；缺失或其他 hint 仍沿用原识别规则");
             AirportInventorySelfTest.Run(root);checks.Add("机场管理：旧列表迁移、默认勾选、机场名称、即时保存、仅启用 ICAO、增量 layout、刷新保留排除项、新机场和重现机场、空列表、损坏文件保护及复选框失败回退");
@@ -79,22 +80,33 @@ internal static class SelfTest {
             Put(Path.Combine(roaming,"Microsoft Flight Simulator 2024","UserCfg.opt"),$"InstalledPackagesPath \"{packages}\"");
             Check(Paths.Detect(local,roaming).Locations.Count==4,"Both versions/folders found");
             checks.Add("自动检测：零个、单个、多个路径，Steam / Store，Community2024，中文路径");
-            var bundle=Path.Combine(root,"Bundle");var source=Path.Combine(bundle,"package","pmdg-tablet-v2");
+            var bundle=Path.Combine(root,"Bundle");var source=Path.Combine(bundle,"package","zzz-lEFB");
             var htmlRelative="html_ui/Pages/VCockpit/Instruments/PMDGTablet/pmdg-777-300ER/PMDGTabletCA.html";
-            Put(Path.Combine(source,"manifest.json"),"{}");
+            Put(Path.Combine(source,"manifest.json"),"{\"creator\":\"lEFB\",\"title\":\"lEFB Tablet Extension\"}");
             var import="<script type=\"text/html\" import-script=\"/Pages/VCockpit/Instruments/PMDGTablet/lan-bridge/lan-bridge-host.js\"></script>\n";
             Put(Path.Combine(source,htmlRelative),import+"<div>EFB</div>");
             Put(Path.Combine(source,Installer.HostRelative,"lan-bridge-host.js"),"// fixture");
             Put(Path.Combine(source,Installer.HostRelative,"lan-bridge-config.js"),"// disabled");
             Put(Path.Combine(source,"html_ui","app.js"),"// existing GSX, BATC and landing analysis fixture");
-            var app=Path.Combine(root,"UserApp");var target=Path.Combine(community,"pmdg-tablet-v2");
+            var app=Path.Combine(root,"UserApp");var target=Path.Combine(community,"zzz-lEFB");
             // A file here makes any attempt to create/use backups fail immediately.
             Put(Path.Combine(app,"backups"),"Do not touch legacy backup storage");
             Put(Path.Combine(community,"pmdg-aircraft-777","vendor.txt"),"Vendor package stays intact");
             Put(Path.Combine(community,"maker-airport-vhhh-hongkong","manifest.json"),"{\"content_type\":\"SCENERY\",\"title\":\"VHHH Hong Kong Airport\"}");
             Put(Path.Combine(target,"original.txt"),"original EFB");
             var engine=new Installer(bundle,app,false);var progress=new Log(log);
+            bool protectedFolder=false;
+            try{engine.Install(new(community,"",false,StartNow:false),progress);}catch(IOException){protectedFolder=true;}
+            Check(protectedFolder&&File.ReadAllText(Path.Combine(target,"original.txt"))=="original EFB","Unrelated Community folder retained");
+            File.Move(Path.Combine(target,"original.txt"),Path.Combine(root,"unrelated.txt"));
             engine.Install(new(community,"",false,StartNow:false,AirlabsApiKey:"SELF-TEST-ONLY-KEY"),progress);
+            var hint=Path.Combine(target,Installer.SimBriefHint);
+            Check(File.ReadAllText(hint).Trim()=="window.LEFB_SIMBRIEF_DETECTED = false;","Missing SimBrief must not block installation");
+            var official=Path.Combine(packages,"Official2024","OneStore","renamed-simbrief");
+            Put(Path.Combine(official,"manifest.json"),"{\"content_type\":\"MISC\"}");
+            Put(Path.Combine(official,"html_ui/efb_ui/efb_apps/NavigraphSimBriefApp/NavigraphSimBriefApp.js"),"// fixture");
+            Check(ThinTablet.DetectSimBrief(community)==false,"Partial SimBrief package lacks its login module");
+            Put(Path.Combine(official,"modules/simbrief_efb_datastore.wasm"),"fixture");
             Check(engine.Airlabs().ApiKey=="SELF-TEST-ONLY-KEY","AirLabs key persisted in EFB-only mode");
             Check(File.ReadAllText(Path.Combine(target,Installer.AirlabsRelative)).Contains("SELF-TEST-ONLY-KEY"),"Native AirLabs settings installed");
             Check(File.ReadAllText(Path.Combine(target,Installer.AirportsRelative))==File.ReadAllText(Path.Combine(app,"installed-airports.json")),"Airport snapshot copied to native EFB and local app data");
@@ -105,28 +117,38 @@ internal static class SelfTest {
             Check(engine.State()?.WithLan==false,"EFB-only state");
             Check(!Directory.Exists(Path.Combine(target,Installer.HostRelative)),"EFB-only host removed");
             Check(!File.ReadAllText(Path.Combine(target,htmlRelative)).Contains("lan-bridge"),"EFB-only imports removed");
-            Check(!File.Exists(Path.Combine(app,"EfbLanBridge.exe")),"EFB-only has no service");
+            Check(!File.Exists(Path.Combine(app,"lEFB.exe")),"EFB-only has no service");
             Check(!File.Exists(Path.Combine(app,"bridge.json")),"EFB-only has no new service config");
             checks.Add("仅 EFB：无需 UserCfg、无需 LAN 安装包，不安装服务或桥接脚本");
             // Regression: a reused EFB-only payload has scripts on disk but no imports.
             Put(Path.Combine(source,htmlRelative),"<div>EFB</div>");
             Put(Path.Combine(source,htmlRelative.Replace("CA.html","FO.html")),"<div>EFB FO</div>");
-            Put(Path.Combine(bundle,"service","EfbLanBridge.exe"),"Never execute this test stub");
+            Put(Path.Combine(bundle,"service","lEFB.exe"),"Never execute this test stub");
+            Put(Path.Combine(bundle,"service","navigraph","settings.json"),"Bundle runtime data must not install");
+            Put(Path.Combine(app,"navigraph","browser-profile","preserve.txt"),"Existing isolated sign-in profile");
             Put(Path.Combine(bundle,"service","web","index.html"),"fixture");
             Put(Path.Combine(cfgRoot,"exe.xml"),"<SimBase.Document Type=\"Launch\" version=\"1,0\"><Launch.Addon><Name>Other Addon</Name><Path>C:\\Other.exe</Path></Launch.Addon></SimBase.Document>");
             var port=FreePort();var options=new InstallOptions(community,cfgRoot,true,port,true,false);
-            engine.Install(options,progress);var key=engine.Config()!.PairingKey;
+            var savedSession="{\"Enabled\":false,\"Remembered\":true,\"Browser\":\"chrome\"}";
+            Put(Path.Combine(app,"navigraph","settings.json"),savedSession);
+            engine.Install(options,progress);var originalHostKey=engine.Config()!.HostKey;
+            Check(File.ReadAllText(hint).Trim()=="window.LEFB_SIMBRIEF_DETECTED = true;","Upgrade rechecks SimBrief in the official store");
+            checks.Add("Dispatch installation hint: absent, incomplete and renamed official app, rechecked on upgrade");
+            Check(File.ReadAllText(Path.Combine(app,"navigraph","settings.json"))==savedSession&&File.ReadAllText(Path.Combine(app,"navigraph","browser-profile","preserve.txt"))=="Existing isolated sign-in profile","Runtime browser state is not installed from the bundle; existing user profile is preserved");
+            Check(engine.State()!.ServiceFiles.All(value=>!value.Replace('\\','/').StartsWith("navigraph/",StringComparison.OrdinalIgnoreCase)),"Browser runtime files must not become managed payload files");
+            checks.Add("Navigraph upgrade: preserve exact saved settings, browser identity and installed login profile; exclude bundled runtime state");
             Check(engine.Airports().Icaos.Length==0&&!engine.Airports().Airports.Single().Enabled,"Update and EFB/LAN mode change preserve airport selection");
             Check(engine.Airlabs().ApiKey=="SELF-TEST-ONLY-KEY","AirLabs key preserved on update with unspecified key");
             Check(File.ReadAllText(Path.Combine(target,Installer.AirlabsRelative)).Contains("SELF-TEST-ONLY-KEY"),"Key restored to updated package");
-            Check(System.Text.RegularExpressions.Regex.IsMatch(key,@"\A[0-9]{4}\z"),"Four digit pairing code");
-            var oldConfig=engine.Config()!;var originalHostKey=oldConfig.HostKey;oldConfig.PairingKey="legacy-long-pairing-code";
-            File.WriteAllText(Path.Combine(app,"bridge.json"),JsonSerializer.Serialize(oldConfig));
-            engine.Install(options,progress);key=engine.Config()!.PairingKey;
-            Check(System.Text.RegularExpressions.Regex.IsMatch(key,@"\A[0-9]{4}\z")&&engine.Config()!.HostKey==originalHostKey,"Migrate PIN without changing host key");
-            oldConfig=engine.Config()!;oldConfig.PairingKey="0042";File.WriteAllText(Path.Combine(app,"bridge.json"),JsonSerializer.Serialize(oldConfig));
-            engine.Install(options,progress);key=engine.Config()!.PairingKey;Check(key=="0042","Keep leading zeros");
-            checks.Add("4 位数字配对码、旧长码迁移、保留前导零和模拟器密钥");
+            var configFile=Path.Combine(app,"bridge.json");
+            var oldConfig=System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(configFile))!.AsObject();
+            oldConfig["PairingKey"]="0042";
+            File.WriteAllText(configFile,oldConfig.ToJsonString());
+            engine.Install(options,progress);
+            using(var config=JsonDocument.Parse(File.ReadAllText(configFile)))
+                Check(!config.RootElement.TryGetProperty("PairingKey",out _)&&engine.Config()!.HostKey==originalHostKey,"Remove legacy PIN and preserve simulator host key");
+            Check(!engine.ConnectionDetails().Contains("0042"),"Omit legacy PIN from connection details");
+            checks.Add("升级时移除旧配对码字段并保留模拟器密钥");
             Check(engine.State()?.WithLan==true,"Upgrade state");
             CheckImports(target,true);
             checks.Add("缺少入口的 CA/FO 载荷安装 LAN 时补齐 config 和 host 导入，顺序正确");
@@ -134,13 +156,13 @@ internal static class SelfTest {
             var xml=XDocument.Load(Path.Combine(cfgRoot,"exe.xml"));Check(xml.Root!.Elements("Launch.Addon").Count()==2,"Preserve other addon");
             Put(Path.Combine(source,htmlRelative),import+import+"<div>EFB</div>");
             engine.Install(options,progress);CheckImports(target,true);
-            Check(engine.Config()!.PairingKey==key,"Preserve pairing key");
+            Check(engine.Config()!.HostKey==originalHostKey,"Preserve simulator host key");
             xml=XDocument.Load(Path.Combine(cfgRoot,"exe.xml"));Check(xml.Root!.Elements("Launch.Addon").Count()==2,"No duplicate autostart");
-            checks.Add("EFB 升级到 LAN、重复安装、端口和配对码保留、自动启动项合并");
+            checks.Add("EFB 升级到 LAN、重复安装、端口和模拟器密钥保留、自动启动项合并");
             var state=engine.State()!;
             File.WriteAllText(Path.Combine(app,"install-state.json"),JsonSerializer.Serialize(new{state.CommunityPath,state.SimConfigPath,OriginalBackup=Path.Combine(root,"missing-backup"),HadPackage=true,ShortcutPath=(string?)null}));
-            engine.Install(options,progress);Check(engine.State()!.WithLan&&engine.Config()!.PairingKey==key,"Legacy upgrade");checks.Add("兼容旧安装记录，忽略已移除的备份字段并保留配对码");
-            var listener=new TcpListener(IPAddress.Any,0);listener.Start();var occupied=((IPEndPoint)listener.LocalEndpoint).Port;
+            engine.Install(options,progress);Check(engine.State()!.WithLan&&engine.Config()!.HostKey==originalHostKey,"Legacy upgrade");checks.Add("兼容旧安装记录，忽略已移除的备份字段并保留模拟器密钥");
+            var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();var occupied=((IPEndPoint)listener.LocalEndpoint).Port;
             try{var failed=false;try{engine.Install(options with{Port=occupied},progress);}catch(IOException){failed=true;}Check(failed,"Port conflict must fail");Check(engine.Config()!.Port==port,"Port conflict must not mutate configuration");}finally{listener.Stop();}
             checks.Add("端口占用时停止安装且保留原配置");
             Put(Path.Combine(target,"old-install-marker.txt"),"Do not restore");
@@ -156,46 +178,133 @@ internal static class SelfTest {
             Check(engine.Airlabs().ApiKey=="SELF-TEST-ONLY-KEY","Key preserved when switching installation mode");
             engine.Install(options with{Lan=false,AirlabsApiKey=""},progress);Check(engine.Airlabs().ApiKey=="","Explicit empty key clears settings");
             CheckImports(target,false);
-            Check(engine.State()?.WithLan==false&&!File.Exists(Path.Combine(app,"EfbLanBridge.exe")),"Downgrade service removed");
+            Check(engine.State()?.WithLan==false&&!File.Exists(Path.Combine(app,"lEFB.exe")),"Downgrade service removed");
             xml=XDocument.Load(Path.Combine(cfgRoot,"exe.xml"));Check(xml.Root!.Elements("Launch.Addon").Single().Element("Name")!.Value=="Other Addon","Downgrade only removes owned entry");
             checks.Add("LAN 切回仅 EFB，移除服务和自己的启动项，保留其他软件");
-            engine.Uninstall(progress);Check(!Directory.Exists(target),"Uninstall removes v2 without restoring an old package");Check(engine.State()==null,"Uninstall state removed");
-            Check(File.ReadAllText(Path.Combine(app,"backups"))=="Do not touch legacy backup storage","No backup access in any operation");
+            engine.Uninstall(progress);Check(!Directory.Exists(target),"Uninstall removes lEFB without restoring an old package");Check(engine.State()==null,"Uninstall state removed");
+            Check(File.ReadAllText(Path.Combine(app,"backups"))=="Do not touch legacy backup storage","Unrecognized same-name backups file preserved");
             Check(File.ReadAllText(Path.Combine(community,"pmdg-aircraft-777","vendor.txt"))=="Vendor package stays intact","Vendor files untouched");
-            checks.Add("安装、更新、改端口、失败和卸载均不访问 backups；卸载仅移除 v2，保留厂商软件包");
+            checks.Add("安装不创建备份，保留异常同名 backups 文件；卸载仅移除 lEFB，保留厂商软件包");
             File.WriteAllText(Path.Combine(output,"gui-tests.json"),JsonSerializer.Serialize(new{passed=true,checks,log,fixture=root},new JsonSerializerOptions{WriteIndented=true}));return 0;
         } catch(Exception e){File.WriteAllText(Path.Combine(output,"gui-tests.json"),JsonSerializer.Serialize(new{passed=false,error=e.ToString(),checks,log,fixture=root},new JsonSerializerOptions{WriteIndented=true}));return 1;}
     }
     public static int Package(string bundle,string output) {
         output=Paths.Full(output);Directory.CreateDirectory(output);var root=Path.Combine(output,"full-package-"+Guid.NewGuid().ToString("N"));
-        var community=Path.Combine(root,"Community");var sim=Path.Combine(root,"Config");var app=Path.Combine(root,"Application");var menu=Path.Combine(root,"StartMenu");
+        var community=Path.Combine(root,"Community");var sim=Path.Combine(root,"Config");var app=Path.Combine(root,"LocalAppData","lEFB");var menu=Path.Combine(root,"StartMenu","lEFB");
         Directory.CreateDirectory(community);Put(Path.Combine(sim,"UserCfg.opt"),"fixture");
-        var engine=new Installer(Paths.Full(bundle),app,true,Environment.ProcessPath,menuOverride:menu);var lines=new List<string>();
+        // The Debug test runner must exercise the actual release manager in the bundle.
+        var manager=Path.Combine(Paths.Full(bundle),"lEFBSetup.exe");
+        var engine=new Installer(Paths.Full(bundle),app,true,manager,menuOverride:menu);var lines=new List<string>();
         try {
+            var thin=File.Exists(Path.Combine(bundle,"package/zzz-lEFB",ThinTablet.Adapter));
+            const string model="pmdg-777-300ER";
+            var native=Path.Combine(root,"Community2024","pmdg-aircraft-77w",ThinTablet.Tablet,model);
+            if(thin){
+                // Only this isolated fixture is written. A local native entry may be supplied for compatibility testing.
+                var reference=Environment.GetEnvironmentVariable("LEFB_TEST_77W_TABLET");
+                foreach(var side in new[]{"CA","FO"}){
+                    var name="PMDGTablet"+side+".html";
+                    var sample=$"<div data-tablet-side=\"{side.ToLowerInvariant()}\"></div>\n<script type=\"text/html\" import-script=\"/Pages/VCockpit/Instruments/PMDGTablet/{model}/PMDGTablet.js\"></script>";
+                    Put(Path.Combine(native,name),reference==null?sample:File.ReadAllText(Path.Combine(reference,name)));
+                }
+                Put(Path.Combine(native,"PMDGTablet.js"),"// vendor fixture");
+                Put(Path.Combine(native,"PMDGTablet.css"),".vendor-fixture{}");
+                Put(Path.Combine(native,"Assets/icon.svg"),"<svg/>");
+            }
+            Put(Path.Combine(sim,"exe.xml"),"<SimBase.Document><Launch.Addon><Name>Other Addon</Name><Path>C:\\Other.exe</Path></Launch.Addon></SimBase.Document>");
             var port=FreePort();Task.Run(()=>engine.Install(new(community,sim,true,port,true,false),new Log(lines))).GetAwaiter().GetResult();
             Check(!engine.Running(),"Install registers autostart without launching the LAN service");
             Check(engine.State() is {WithLan:true,AutoStart:true},"Default install includes LAN and simulator autostart");
+            var config = engine.Config()!;
+            Check(config.BindAddress == "0.0.0.0", "Default install accepts LAN connections");
+            // This fixture starts a real copy of the service and only uses loopback.
+            config.BindAddress = IPAddress.Loopback.ToString();
+            File.WriteAllText(Path.Combine(app, "bridge.json"), JsonSerializer.Serialize(config));
             var addon=XDocument.Load(Path.Combine(sim,"exe.xml")).Root!.Elements("Launch.Addon").Single(x=>(string?)x.Element("Name")==Installer.LaunchName);
             Check((string?)addon.Element("CommandLine")=="--sim-start"&&(string?)addon.Element("Disabled")=="False","Simulator autostart entry remains enabled");
+            Check((string?)addon.Element("Path")==Path.Combine(app,"lEFB.exe")&&config.PackagePath==Path.Combine(community,"zzz-lEFB"),"Renamed launch and package paths");
+            var fixedManager = Path.Combine(app, "manager", "lEFBSetup.exe");
+            var previous = engine.State()!;
+            Check(previous.ManagerPath == fixedManager && File.Exists(fixedManager), "Fresh install uses fixed manager path");
+            var staleManager = Path.Combine(app, "manager", "ABCDEF012345", "EfbV2Setup.exe");
+            Put(staleManager, "old hash-layout installer");
+            previous.ManagerPath = staleManager;
+            File.WriteAllText(Path.Combine(app, "install-state.json"), JsonSerializer.Serialize(previous));
+            Put(fixedManager, "previous executable at fixed destination");
+            Put(Path.Combine(app,"backups","old-version","payload"),"obsolete");
+            Put(Path.Combine(app,"navigraph","browser-profile-chrome","Default","Cache","data"),"cache");
+            Put(Path.Combine(app,"navigraph","browser-profile-chrome","Default","Local Storage","token.fixture"),"keep session");
             engine.Start();
             Check(engine.Running(),"Real service start");
             Put(Path.Combine(app,"web","navigraph-app.js"),"obsolete app");Put(Path.Combine(app,"web","navigraph-app.css"),"obsolete style");
             Put(Path.Combine(app,"navigraph.json"),"{\"ClientId\":\"preserve-local-config\"}");
             Task.Run(()=>engine.Install(new(community,sim,true,port,true,false),new Log(lines))).GetAwaiter().GetResult();
             Check(!engine.Running(),"Update also leaves LAN service stopped until simulator start");
+            Check(engine.State()!.ManagerPath == fixedManager && !Directory.Exists(Path.GetDirectoryName(staleManager)),
+                "Upgrade migrates old hash manager record and removes obsolete copy");
+            Check(Directory.GetFileSystemEntries(Path.GetDirectoryName(fixedManager)!).Single() == fixedManager,
+                "Manager directory contains only the fixed executable");
+            using (var sourceExe = File.OpenRead(manager))
+            using (var installedExe = File.OpenRead(fixedManager))
+                Check(System.Security.Cryptography.SHA256.HashData(sourceExe).SequenceEqual(System.Security.Cryptography.SHA256.HashData(installedExe)),
+                    "Update replaced the fixed manager with the current executable");
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            dynamic link = shell.CreateShortcut(Path.Combine(menu, Installer.ManagerShortcutName + ".lnk"));
+            try { Check(string.Equals((string)link.TargetPath, fixedManager, StringComparison.OrdinalIgnoreCase)
+                    && (string)link.Arguments == "--manage", "Start Menu opens the fixed manager in management mode"); }
+            finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link); System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
+            Check(!Directory.Exists(Path.Combine(app,"backups")),"Update removes old backups");
+            Check(!File.Exists(Path.Combine(app,"navigraph","browser-profile-chrome","Default","Cache","data"))&&File.ReadAllText(Path.Combine(app,"navigraph","browser-profile-chrome","Default","Local Storage","token.fixture"))=="keep session","Update cleans cache and preserves login storage");
             engine.Start();
             Check(!File.Exists(Path.Combine(app,"web","navigraph-app.js"))&&!File.Exists(Path.Combine(app,"web","navigraph-app.css")),"Retired Navigraph app files removed during upgrade");
             Check(File.ReadAllText(Path.Combine(app,"navigraph.json")).Contains("preserve-local-config"),"Dormant local configuration preserved");
-            var target=Path.Combine(community,"pmdg-tablet-v2");CheckImports(target,true);
+            var target=Path.Combine(community,"zzz-lEFB");CheckImports(target,true);
+            if(thin){
+                using var http=new HttpClient {BaseAddress=new Uri($"http://127.0.0.1:{port}/assets/Pages/VCockpit/Instruments/PMDGTablet/{model}/")};
+                Check(http.GetStringAsync("PMDGTablet.css").Result==".vendor-fixture{}","Native CSS fallback");
+                Check(http.GetStringAsync("Assets/icon.svg").Result=="<svg/>","Native icon fallback");
+                Check(http.GetAsync("PMDGTablet.js").Result.StatusCode==HttpStatusCode.NotFound,"Vendor scripts stay in the simulator");
+                using var manifest=JsonDocument.Parse(File.ReadAllText(Path.Combine(target,"manifest.json")));
+                var overrides=manifest.RootElement.GetProperty("globally_overriden_base_sim_files").EnumerateArray().Select(x=>x.GetString()).ToArray();
+                foreach(var side in new[]{"CA","FO"}){
+                    var entry="PMDGTablet"+side+".html";
+                    var sub=Path.Combine(ThinTablet.Tablet,model,entry);
+                    var html=File.ReadAllText(Path.Combine(target,sub));
+                    Check(overrides.Contains("\\"+sub.Replace('/','\\'))&&overrides.Length==2,"Explicit CA/FO overrides only");
+                    Check(html.Split("/lefb-tablet.js").Length==2&&html.Split("/PMDGTablet.js").Length==2&&
+                          html.IndexOf("/lefb-tablet.js",StringComparison.Ordinal)<html.IndexOf("/PMDGTablet.js",StringComparison.Ordinal),"Adapter and original script order");
+                    Check(!File.ReadAllText(Path.Combine(native,entry)).Contains("lefb-tablet.js"),"Vendor entry untouched");
+                }
+                var originalEntry=Path.Combine(native,"PMDGTabletCA.html");
+                var oldEntry=File.ReadAllText(originalEntry);
+                try{
+                    File.WriteAllText(originalEntry,"incompatible native entry");
+                    bool rejected=false;
+                    try{engine.Install(new(community,sim,true,port,true,false),new Log(lines));}catch(IOException){rejected=true;}
+                    Check(rejected&&engine.Running()&&File.Exists(Path.Combine(target,ThinTablet.Adapter)),"Reject incompatible update and recover running bridge");
+                }finally{File.WriteAllText(originalEntry,oldEntry);}
+            }
             using(var http=new System.Net.Http.HttpClient{Timeout=TimeSpan.FromSeconds(5)})Check(http.GetStringAsync($"http://127.0.0.1:{port}/health").GetAwaiter().GetResult().Contains("EFB v2 LAN"),"Real service HTTP");
             Check(File.Exists(Path.Combine(menu,Installer.ManagerShortcutName+".lnk")),"GUI shortcut");Check(File.Exists(engine.State()!.ManagerPath!),"Installed manager");
+            Check(File.Exists(Path.Combine(menu,"Start lEFB.lnk")),"Bridge shortcut");
+            var installed=engine.State()!;
+            var marker=Path.Combine(community,"pmdg-tablet-v2","unrelated.txt");
+            Put(marker,"separate package");
+            Task.Run(()=>engine.Uninstall(new Log(lines))).GetAwaiter().GetResult();
+            Check(!engine.Running()&&!Directory.Exists(target)&&engine.State()==null,"Direct uninstall stops the live service and removes the tablet and state");
+            Check(installed.ServiceFiles.Length>0&&installed.ServiceFiles.All(f=>!File.Exists(Path.Combine(app,f))),"All installed service files removed");
+            Check(!File.Exists(Path.Combine(menu,Installer.ManagerShortcutName+".lnk"))&&!File.Exists(Path.Combine(menu,"Start lEFB.lnk")),"Both shortcuts removed");
+            Check(XDocument.Load(Path.Combine(sim,"exe.xml")).Root!.Elements("Launch.Addon").Single().Element("Name")!.Value=="Other Addon","Only lEFB autostart removed");
+            Check(File.ReadAllText(marker)=="separate package"&&File.Exists(fixedManager)&&engine.Config()?.HostKey==config.HostKey&&File.Exists(Path.Combine(app,"installed-airports.json")),"Other packages, local preferences and manager retained");
+            Task.Run(()=>engine.Install(new(community,sim,true,port,true,false),new Log(lines))).GetAwaiter().GetResult();
+            Check(engine.Config()?.HostKey==config.HostKey&&Directory.Exists(target),"Reinstall uses preserved settings");
             Task.Run(()=>engine.Install(new(community,sim,false,port,false,false),new Log(lines))).GetAwaiter().GetResult();
-            Check(!engine.Running()&&!File.Exists(Path.Combine(app,"EfbLanBridge.exe")),"Real service stopped and removed");
+            Check(!engine.Running()&&!File.Exists(Path.Combine(app,"lEFB.exe")),"Real service stopped and removed");
             Check(!Directory.Exists(Path.Combine(target,Installer.HostRelative)),"Pure EFB package");CheckImports(target,false);
-            Check(Directory.GetFiles(target,"PMDGTablet.js",SearchOption.AllDirectories).Length>0,"Native EFB retained");
+            Check((Directory.GetFiles(target,"PMDGTablet.js",SearchOption.AllDirectories).Length==0)==thin,"Native bundle present only in legacy mode");
             Task.Run(()=>engine.Uninstall(new Log(lines))).GetAwaiter().GetResult();Check(!Directory.Exists(target),"Fresh installation removed");
             Check(!Directory.Exists(Path.Combine(app,"backups")),"No backups with real payload");
-            File.WriteAllText(Path.Combine(output,"gui-package-test.json"),JsonSerializer.Serialize(new{passed=true,checks=new[]{"完整发行载荷安装","安装与更新保持服务停止、注册随模拟器自动启动","所有 CA/FO 页面导入各一次且配置先加载，仅 EFB 模式全部移除","真实服务启动和 HTTP 检查","后台线程生成 GUI 和服务快捷方式","管理器复制到用户目录","LAN 切回仅 EFB并停止真实进程","卸载首次无原版时移除软件包"},fixture=root,lines},new JsonSerializerOptions{WriteIndented=true}));return 0;
+            File.WriteAllText(Path.Combine(output,"gui-package-test.json"),JsonSerializer.Serialize(new{passed=true,checks=new[]{"完整发行载荷安装","安装与更新保持服务停止、注册随模拟器自动启动","所有 CA/FO 页面导入各一次且配置先加载，仅 EFB 模式全部移除","真实服务启动和 HTTP 检查","后台线程生成 GUI 和服务快捷方式","管理器复制到用户目录","LAN 切回仅 EFB并停止真实进程","运行中直接卸载，核验所有服务文件、快捷方式和自启动项均已移除，保留其他插件、管理器与设置，重装后再次卸载"},fixture=root,lines},new JsonSerializerOptions{WriteIndented=true}));return 0;
         } catch(Exception e){File.WriteAllText(Path.Combine(output,"gui-package-test.json"),JsonSerializer.Serialize(new{passed=false,error=e.ToString(),fixture=root,lines},new JsonSerializerOptions{WriteIndented=true}));return 1;}
         finally{engine.Stop();}
     }

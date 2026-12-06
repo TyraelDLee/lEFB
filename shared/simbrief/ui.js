@@ -8,9 +8,34 @@
   var text=String(html || '').replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<br\s*\/?\s*>/gi,'\n').replace(/<\/(?:p|div|pre|tr|h[1-6])>/gi,'\n').replace(/<[^>]*>/g,'');
   var decoder=document.createElement('textarea');decoder.innerHTML=text.replace(/</g,'&lt;');return decoder.value.trim();
  }
+ function aircraftCode(value){
+  var s=String(value||'').toUpperCase().replace(/_/g,' '),m;
+  if(/A380|A388/.test(s))return 'A388';
+  if((m=s.match(/737[ -]*([6789])00/)))return 'B73'+m[1];
+  if(/777[ -]*F/.test(s))return 'B77F';
+  if(/777[ -]*200[ -]*LR/.test(s))return 'B77L';
+  if(/777[ -]*200/.test(s))return 'B772';
+  if(/777[ -]*300[ -]*ER/.test(s))return 'B77W';
+  m=s.match(/\b(B73[6789]|B77[2LWF])\b/);return m?m[1]:'';
+ }
+ function currentAircraftCode(){
+  if(document.querySelector('ini-efb-a380-int,ini-efb-a380-ext'))return 'A388';
+  var code=aircraftCode(root.pmdg_tablet_path)||aircraftCode(location.pathname);
+  try{if(!code&&typeof getAircraftType==='function')code=aircraftCode(getAircraftType());}catch(_){}
+  try{if(!code)code=aircraftCode(root.SimVar.GetSimVarValue('TITLE','string'));}catch(_){}
+  try{if(!code)code=aircraftCode(root.SimVar.GetSimVarValue('ATC MODEL','string'));}catch(_){}
+  return code;
+ }
+ function frameCode(frame){
+  // Freighters may file as B77L but have their own SimBrief performance base.
+  if(aircraftCode(frame.base)==='B77F'||(frame.icao==='B77L'&&aircraftCode(frame.name)==='B77F'))return 'B77F';
+  return frame.icao||frame.data.aircraft_icao||frame.base;
+ }
  function View(page,env){
   var fields={},groups=[],frames=[],ready=false,busy=false,cancelling=false,initialized=false,client=new root.PMDGSimBriefClient(setSignedIn),picker=null,tools=null,navButtons={},activeTab='edit',additionalOptions={};
   var planningBusy=false,airlabs=new root.PMDGAirlabsClient();
+  // A live response takes precedence over setup's snapshot, including after a late install.
+  var loginReason=root.LEFB_SIMBRIEF_DETECTED===false?'missing':'';
   var routeView=null,active=false,autoCallsign='',autoAlternate='',planningTimer=null,planningVersion=0,alternateKey='',calendar=null,autoRoute='',routeKey='',suggestionKey='',planningReads={};
   function simNow(){return C.utcInput(C.simulatorUTC(root.SimVar));}
   var preferenceKey='PMDG_EFB_SIMBRIEF_PREFER_INSTALLED_V1',preferInstalled=true;
@@ -24,7 +49,14 @@
   var tabs=el('nav','sb-tabs',null,page);
   [['new','New'],['edit','Edit'],['view','View'],['flights','Flights'],['fleet','Fleet'],['wx','WX'],['perf','Perf.'],['help','Help']].forEach(function(item){navButtons[item[0]]=button(item[1],tabs,function(){if(busy)return;if(item[0]==='new'){tools.confirm('Clear the working flight form and start a new plan?','New flight',resetForm);return;}navigate(item[0]);});});
   navButtons.edit.setAttribute('aria-label','Flight plan');navButtons.view.setAttribute('aria-label','Briefing');
-  var login=button('Sign in / Account',actions,function(){if(!busy)navigate('account');});login.id='sb-account';function setSignedIn(value){login.textContent=value?'Signed in':'Sign in / Account';if(!value){ready=false;lock(busy);notice('Login expired. Open the official SimBrief app to refresh, then reconnect.',true);}}
+  var login=button('Sign in / Account',actions,function(){if(!busy)navigate('account');});login.id='sb-account';
+  function setSignedIn(value,reason){
+   login.textContent=value?'Signed in':'Sign in / Account';
+   if(value){loginReason='';return;}
+   if(reason!=='unavailable'||loginReason!=='missing')loginReason=reason||'unavailable';
+   ready=false;navigate('account');lock(busy,true);
+   notice(loginReason==='expired'?'SimBrief login expired.':'Check the official SimBrief EFB app.',true);
+  }
   var status=el('div','sb-status','Open the official SimBrief app to sign in, then connect here.',page);status.setAttribute('role','status');
   var progress=el('div','sb-progress',null,page),fill=el('div','sb-progress-fill',null,progress);progress.style.display='none';
   var workspace=el('div','sb-workspace',null,page),form=el('div','sb-form sb-scroll',null,workspace),right=el('div','sb-right',null,workspace),sidebar=el('aside','sb-sidebar sb-scroll',null,right);
@@ -104,8 +136,15 @@
   field('cargo','Freight · kg',aircraft);field('addedfuel','Extra fuel · kg',aircraft);
   field('taxiout','Taxi out · min',aircraft,'text',null,'20');field('taxiin','Taxi in · min',aircraft,'text',null,'8');
   var route=section('Route');field('origrwy','Departure runway',route);field('destrwy','Arrival runway',route);
-  async function findRoute(p){var d=await client.call('GET','/routes/generate',C.routeQuery(p),{timeout:60000});if(!d||typeof d.routefinder_route!=='string'||!d.routefinder_route.trim())throw new Error('No route returned. Enter a route manually.');return d.routefinder_route.trim();}
-  var find=button('Find route',el('div','sb-field sb-wide sb-route-action',null,route),function(){run('Finding a route…',async function(){fields.route.value=await findRoute(readPayload());autoRoute='';notice('Route filled. Review it before generating.');});});
+  async function findRoute(p,searched,force){
+   var routes=searched||await searchRoutes(p,fields.date.value),query=C.routeQuery(p,routes);
+   var d=await planningRead('generate',JSON.stringify(query),function(){return client.call('GET','/routes/generate',query,{timeout:60000});},force);
+   if(!d||typeof d.routefinder_route!=='string'||!d.routefinder_route.trim()){
+    delete planningReads.generate;throw new Error('No route returned. Choose a suggested route or enter a route manually.');
+   }
+   return d.routefinder_route.trim();
+  }
+  var find=button('Find route',el('div','sb-field sb-wide sb-route-action',null,route),function(){run('Finding a route…',async function(){fields.route.value=await findRoute(readPayload(),null,true);autoRoute='';notice('Route filled. Review it before generating.');});});
   field('route','Route · leave blank for automatic routing',route,'textarea',null,'',true).parentNode.classList.add('sb-full');var suggest=button('Suggest routes',el('div','sb-full sb-route-action',null,route),function(){if(routeView)routeView.search();});suggest.id='sb-suggest-routes';var routeContainer=el('div','sb-full sb-route-workspace',null,route);
   ['origrwy','destrwy','fl'].forEach(function(k){fields[k].addEventListener('input',schedulePlanning);fields[k].addEventListener('change',schedulePlanning);});
   fields.route.addEventListener('input',function(){autoRoute='';routeKey='';});
@@ -126,9 +165,20 @@
   var pickerHeader=el('div','sb-picker-header',null,dialog),pickerTitle=el('h2','',null,pickerHeader);pickerTitle.id='sb-picker-title';button('Close',pickerHeader,closePicker);
   var search=el('input','sb-picker-search',null,dialog);search.id='sb-picker-search';search.type='text';search.placeholder='Search aircraft, registration or description';search.setAttribute('aria-label','Search choices');search.setAttribute('autocomplete','off');
   var pickerList=el('div','sb-picker-list sb-scroll',null,dialog);
+  var fleetToggle=button('',dialog,function(){
+   if(!picker||!picker.model||busy)return;
+   picker.expanded=!picker.expanded;renderPicker();
+  });
+  fleetToggle.id='sb-fleet-toggle';fleetToggle.style.display='none';
   function closePicker(){if(picker&&picker.trigger)picker.trigger.setAttribute('aria-expanded','false');picker=null;overlay.style.display='none';pickerList.textContent='';search.blur();if(root.Coherent)root.Coherent.trigger('UNFOCUS_INPUT_FIELD');}
   function openPicker(title,items,value,choose,trigger){
    if(busy||!ready||trigger.disabled)return;if(picker&&picker.trigger===trigger){closePicker();return;}closePicker();picker={items:items,value:value,choose:choose,trigger:trigger};
+   if(trigger.id==='sb-type-open'){
+    picker.model=currentAircraftCode();picker.expanded=false;
+    picker.matching=Object.create(null);
+    frames.forEach(function(f){picker.matching[f.id]=frameCode(f)===picker.model;});
+   }
+   fleetToggle.style.display=picker.model?'block':'none';
    pickerTitle.textContent=title;search.value='';trigger.setAttribute('aria-expanded','true');overlay.classList.toggle('sb-picker-inline',!!trigger._inlinePicker);overlay.classList.toggle('sb-picker-compact',!!trigger._compactPicker);dialog.removeAttribute('style');
    search.placeholder=/airframe|aircraft/i.test(title)?'Search aircraft, registration or description':'Search '+title.toLowerCase();
    search.style.display=!trigger._compactPicker&&(!trigger._inlinePicker||items.length>8||trigger.id==='sb-type-open'||trigger.id==='sb-icao-open')?'block':'none';
@@ -137,7 +187,7 @@
     // the list outside the scrolling form so it is not clipped by the panel.
     var bounds=page.getBoundingClientRect(),r=trigger.getBoundingClientRect(),sx=page.offsetWidth/bounds.width,sy=page.offsetHeight/bounds.height;
     var left=(r.left-bounds.left)*sx,top=(r.bottom-bounds.top)*sy+2,above=(r.top-bounds.top)*sy-12,below=page.offsetHeight-top-12;
-    var width=Math.min(page.offsetWidth-24,Math.max(r.width*sx,trigger._compactPicker?140:320)),wanted=Math.min(trigger._compactPicker?300:520,Math.max(90,items.length*68+20+(search.style.display==='none'?0:86))),useAbove=below<Math.min(wanted,250)&&above>below,height=Math.min(wanted,useAbove?above:below);
+    var width=Math.min(page.offsetWidth-24,Math.max(r.width*sx,trigger._compactPicker?140:320)),wanted=Math.min(trigger._compactPicker?300:520,Math.max(90,items.length*68+20+(search.style.display==='none'?0:86)+(picker.model?70:0))),useAbove=below<Math.min(wanted,picker.model?320:250)&&above>below,height=Math.min(wanted,useAbove?above:below);
     if(useAbove)top=Math.max(12,above-height);
     dialog.style.left=Math.max(12,Math.min(left,page.offsetWidth-width-12))+'px';dialog.style.top=top+'px';dialog.style.width=width+'px';dialog.style.maxHeight=Math.max(90,height)+'px';
    }
@@ -154,8 +204,20 @@
     picker.rows=picker.items.map(function(item){var b=button(item.label,pickerList,function(){if(!picker||busy)return;var choose=picker.choose;closePicker();choose(item.value);saveDraft();});b.classList.add('sb-picker-option');b.setAttribute('data-sb-choice',item.value);b.setAttribute('aria-pressed',String(item.value===picker.value));return {node:b,text:(item.label+' '+item.value).toLowerCase()};});
     picker.empty=el('p','sb-empty','',pickerList);
    }
-   picker.rows.forEach(function(row){var match=row.text.indexOf(query)!==-1;row.node.style.display=match?'block':'none';if(match)shown++;});
+   var filtered=picker.model&&!picker.expanded;
+   if(picker.model){
+    fleetToggle.textContent=filtered?'Show all saved airframes':'Show '+picker.model+' only';
+    fleetToggle.setAttribute('aria-expanded',String(picker.expanded));
+   }
+   picker.rows.forEach(function(row,i){
+    var id=picker.items[i].value,match=row.text.indexOf(query)!==-1;
+    if(picker.model&&!id)match=!!picker.value&&!query;
+    else if(filtered)match=match&&picker.matching[id];
+    row.node.style.display=match?'block':'none';
+    if(match&&(id||!picker.model))shown++;
+   });
    picker.empty.style.display=shown?'none':'block';picker.empty.textContent=query?'No matching airframes or options.':'No saved airframes in this account. Create an airframe in SimBrief, then reconnect.';
+   if(filtered&&!shown&&!query)picker.empty.textContent='No saved airframes for '+picker.model+'.';
    pickerList.scrollTop=0;if(picker.trigger._compactPicker){var chosen=pickerList.querySelector('[aria-pressed="true"]');if(chosen)pickerList.scrollTop=Math.max(0,chosen.offsetTop-pickerList.offsetTop-(pickerList.clientHeight-chosen.offsetHeight)/2);}
   }
   search.addEventListener('input',renderPicker);search.addEventListener('keydown',function(e){if(e.key==='Escape')closePicker();});overlay.addEventListener('click',function(e){if(e.target===overlay)closePicker();});
@@ -214,7 +276,10 @@
    async function lookup(){
     planningTimer=null;if(!current())return;planningBusy=true;page.classList.add('sb-planning-busy');page.setAttribute('aria-busy','true');lock(false,true);
     try{notice('Finding route, suggestions and alternate…');
-    var search=needAlternate||needSuggestions?settled(searchRoutes(p,date)):Promise.resolve({}),generated=needRoute?settled(planningRead('generate',JSON.stringify(C.routeQuery(p)),function(){return findRoute(p);})):Promise.resolve({});
+    var search=needAlternate||needSuggestions||needRoute?settled(searchRoutes(p,date)):Promise.resolve({});
+    // Route Finder needs the search estimates, just as the official form does.
+    // Share this read with alternate/suggestion planning instead of racing it.
+    var generated=needRoute?settled((async function(){var result=await search;if(result.error)throw result.error;if(!current())return '';return findRoute(p,result.value);})()):Promise.resolve({});
     var alternate=(async function(){
      if(!needAlternate)return {};
      var response=await search;if(!current())return {};if(response.error)return {error:response.error};
@@ -255,7 +320,7 @@
   function pickFrame(){
    invalidatePlanning();if(generate){suggest.disabled=busy||!ready||!selected();generate.disabled=busy||!ready||!selected();find.disabled=generate.disabled;}
    var f=selected();if(!f){fields.reg.value='';fields.cruisesub.value='';['climb','cruisemode','descent'].forEach(function(k){options(fields[k],[]);});schedulePlanning();saveDraft();return;}
-   // The main Airframe picker contains the account's entire saved fleet.
+   // Filtering only affects the picker, never the saved fleet or selection.
    // Choosing a frame also selects its actual aircraft/performance group.
    fields.icao.value=f.group;fields.icao._sync();var d=C.defaults(f);
    ['climb','cruisemode','descent'].forEach(function(k){var key=k==='cruisemode'?'cruise':k,list=f.data['aircraft_profiles_'+key] || [];if(!list.length)list=[d[k] || ''];options(fields[k],list.map(function(v){return {value:v,label:v || 'Automatic'};}),d[k]);});
@@ -284,18 +349,26 @@
    }catch(_){return '';}finally{clearTimeout(timer);}
   }
   async function load(){
-   if(busy)return;
+   if(busy||planningBusy)return;
+   // Show installation help during the first CommBus timeout, not five seconds later.
+   if(loginReason==='missing'&&activeTab!=='account')navigate('account');
    var previous=null;if(initialized){previous={};Object.keys(fields).forEach(function(k){previous[k]=fields[k].value;});previous._additionalOptions=additionalOptions;previous._autoCallsign=autoCallsign;previous._autoAlternate=autoAlternate;previous._alternateKey=alternateKey;previous._autoRoute=autoRoute;}
-   await run('Connecting to SimBrief…',async function(){
-    var results=await Promise.all([client.call('GET','/airframes'),client.call('GET','/airframes/user'),client.call('GET','/plan/inputs'),initialized?Promise.resolve(''):currentDeparture()]);
-    groups=C.catalog(results[0],results[1]);if(!groups.length)throw new Error('No aircraft available.');
-    var saved=previous || {},match=location.pathname.match(/pmdg-(737-600|737-700|737-800|737-900|777-200ER|777-200LR|777-300ER|777F)/i),codes={'737-600':'B736','737-700':'B737','737-800':'B738','737-900':'B739','777-200er':'B772','777-200lr':'B77L','777-300er':'B77W','777f':'B77F'},defaultCode=match?codes[match[1].toLowerCase()]:'B738';
+   await run('Checking shared login…',async function(){
+    var fleet=await client.call('GET','/airframes/user',null,{onLoginRead:function(){
+     // The app is present even if the network is down. Only HTTP success confirms login.
+     if(loginReason==='missing'){loginReason='';navigate('edit');}
+    }});
+    notice('Loading SimBrief airframes and planning options…');
+    var results=await Promise.all([client.call('GET','/airframes'),client.call('GET','/plan/inputs'),initialized?Promise.resolve(''):currentDeparture()]);
+    groups=C.catalog(results[0],fleet);if(!groups.length)throw new Error('No aircraft available.');
+    var saved=previous || {},defaultCode=currentAircraftCode();
     options(fields.icao,groups.map(function(g){return {value:g.id,label:g.icao+' · '+g.name};}),saved.icao || defaultCode);pickAircraft(saved.type,true);pickFrame();
-    var layouts=results[2].layouts;if(Array.isArray(layouts)&&layouts.length)options(fields.planformat,layouts.map(function(l){return {value:l.id,label:l.name_short || l.name};}),'lido');
+    var layouts=results[1].layouts;if(Array.isArray(layouts)&&layouts.length)options(fields.planformat,layouts.map(function(l){return {value:l.id,label:l.name_short || l.name};}),'lido');
     autoRoute=saved._autoRoute||'';autoCallsign=saved._autoCallsign||'';autoAlternate=saved._autoAlternate||'';alternateKey=saved._alternateKey||'';var savedFrame=selected()&&selected().id===saved.type;additionalOptions=savedFrame&&saved._additionalOptions?scalarOptions(saved._additionalOptions):{};
     Object.keys(fields).forEach(function(k){if(k==='icao'||k==='type'||saved[k]==null)return;if(['reg','climb','cruisemode','descent','cruisesub'].indexOf(k)>=0&&!savedFrame)return;var n=fields[k];if(n._choices&&!n._choices.some(function(o){return o.value===saved[k];}))return;n.value=saved[k];});
-    if(!initialized){if(!fields.orig.value)fields.orig.value=results[3];fields.date.value=simNow();}
+    if(!initialized){if(!fields.orig.value)fields.orig.value=results[2];fields.date.value=simNow();}
     ['airline','orig','dest','callsign','altn_1_id'].forEach(function(k){fields[k].value=fields[k].value.toUpperCase();});if(!fields.date.value)fields.date.value=simNow();units=fields.pounds.value;convertUnits(units);ready=true;initialized=true;updateCallsign();var savedCount=0;groups.forEach(function(g){g.frames.forEach(function(f){if(f.personal)savedCount++;});});notice('Connected · '+savedCount+' saved airframe'+(savedCount===1?'':'s')+' loaded.');
+    if(activeTab==='account')navigate('edit');
    });
   }
   function scalarOptions(data){var result={};Object.keys(data).forEach(function(k){if(/^[a-z][a-z0-9_]*$/i.test(k)&&['__proto__','constructor','prototype'].indexOf(k)<0&&!/token|secret|password/i.test(k)&&['string','number','boolean'].indexOf(typeof data[k])>=0)result[k]=String(data[k]);});return result;}
@@ -316,7 +389,7 @@
   }
   async function refreshCatalog(){var current=fields.type.value,all=await Promise.all([client.call('GET','/airframes'),client.call('GET','/airframes/user')]);groups=C.catalog(all[0],all[1]);options(fields.icao,groups.map(function(g){return {value:g.id,label:g.icao+' · '+g.name};}),fields.icao.value);pickAircraft(current);}
   var toolbox=el('section','sb-toolbox sb-scroll',null,page);page.insertBefore(toolbox,workspace);toolbox.style.display='none';
-  tools=new root.PMDGSimBriefTools({container:toolbox,page:page,el:el,button:button,client:client,run:run,notice:notice,plain:plainOFP,picker:openPicker,ready:function(){return ready;},groups:function(){return groups;},selected:selected,form:formValues,payload:readPayload,applyForm:applyForm,showPlan:showPlan,navigate:navigate,load:load,refreshCatalog:refreshCatalog,useFrame:function(f){fields.icao.value=f.group;fields.icao._sync();additionalOptions={};pickAircraft(f.id);},setRoute:function(o,d,r){fields.orig.value=o;fields.dest.value=d;fields.route.value=r;schedulePlanning();saveDraft();}});
+  tools=new root.PMDGSimBriefTools({container:toolbox,page:page,el:el,button:button,client:client,run:run,notice:notice,plain:plainOFP,picker:openPicker,ready:function(){return ready;},loginReason:function(){return loginReason;},groups:function(){return groups;},selected:selected,form:formValues,payload:readPayload,applyForm:applyForm,showPlan:showPlan,navigate:navigate,load:load,refreshCatalog:refreshCatalog,useFrame:function(f){fields.icao.value=f.group;fields.icao._sync();additionalOptions={};pickAircraft(f.id);},setRoute:function(o,d,r){fields.orig.value=o;fields.dest.value=d;fields.route.value=r;schedulePlanning();saveDraft();}});
   routeView=new root.PMDGSimBriefRoutes({container:routeContainer,client:client,el:el,button:button,run:run,notice:notice,payload:readPayload,values:formValues,date:function(){return fields.date.value;},searchData:function(p,date){return searchRoutes(p,date,true);},searched:function(p,date){suggestionKey=JSON.stringify(C.routeSearchQuery(p,date));},setRoute:function(v){autoRoute='';routeKey='';fields.route.value=v;saveDraft();}});Object.keys(fields).forEach(function(k){fields[k].addEventListener('input',function(){routeView.invalidate();});fields[k].addEventListener('change',function(){routeView.invalidate();});});
   function value(v){return v==null||v===''?'—':String(v);}
   function showPlan(data){
@@ -348,6 +421,7 @@
   if(document.getElementById('simbrief_dispatch'))return;
   var page=el('div','efb_page',null,document.getElementById('AppContent'));page.id='simbrief_dispatch';page.style.display='none';var view=new View(page,env);
   var launcher=button('',document.getElementById('remote-app-launchers'),function(){bus.getPublisher().pub('current_app','simbrief_dispatch');});launcher.setAttribute('aria-label','Dispatch');
+  launcher.setAttribute('data-lefb-app','dispatch');
   var icon=el('img','',null,launcher);icon.src=base+'/simbrief/icon.svg';icon.alt='';el('span','','Dispatch',launcher);
   bus.getSubscriber().on('current_app').whenChanged().handle(function(app){var active=app==='simbrief_dispatch';page.style.display=active?'flex':'none';view.activate(active);});return view;
  }};

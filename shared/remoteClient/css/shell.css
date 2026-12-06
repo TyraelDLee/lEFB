@@ -291,6 +291,15 @@ button { font: inherit; color: inherit; border: 0; background: none; }
 .cmd.sb-error  { --btn-bg-top: #c4453d; --btn-bg-bot: #8f2e29; --btn-border: #d6564d; }
 .cmd .cmd-sub { display: block; font-weight: 500; font-size: clamp(11px, 1.7vmin, 17px); color: var(--ink-dim); }
 
+/* The mirrored EFB is downscaled as a whole. Match the cockpit proportions
+   before scaling, without the desktop GSX pixel caps. */
+@media (orientation: landscape) {
+  .lefb-lan .efb-right .cmd { min-height:9vmin; min-width:0; font-size:3.3vmin; overflow-wrap:anywhere; }
+  .lefb-lan .efb-right .cmd img { width:7vmin; height:7vmin; }
+  .lefb-lan .efb-right .cmd .cmd-sub { font-size:2.3vmin; }
+  .lefb-lan .efb-right #statusSurface { font-size:3vmin; }
+}
+
 /* ===================================================== STATUS surface (injected)
  * Generic, presentation-only styling of the FIXED structural classes GSX emits in
  * its status fragment. No service ids, no value->meaning logic. */

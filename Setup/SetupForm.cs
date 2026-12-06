@@ -14,6 +14,8 @@ public sealed class SetupForm:Form {
     readonly ComboBox language=new(){Name="language",DropDownStyle=ComboBoxStyle.DropDownList,Width=180,Anchor=AnchorStyles.Right};
     readonly TabPage logTab=new(Ui.T("日志")),airportTab=new(Ui.T("已安装机场"));
     readonly AirportListView airportView=new();
+    readonly NavigraphView navigraphView;
+    readonly TabPage navigraphTab=new("Navigraph");
     bool airportsLoaded,shown,settingLanguage;
     readonly List<string> logEntries=[];
     readonly Installer engine;
@@ -24,13 +26,14 @@ public sealed class SetupForm:Form {
     string? logPath;
     public SetupForm(bool preview=false) {
         this.preview=preview;
-        Text=Ui.T("EFB v2 · 安装与管理");Font=new Font(Ui.Language=="zh"?"Microsoft YaHei UI":"Segoe UI",10F);AutoScaleMode=AutoScaleMode.Dpi;
+        Text=Ui.T("lEFB · 安装与管理");Font=new Font(Ui.Language=="zh"?"Microsoft YaHei UI":"Segoe UI",10F);AutoScaleMode=AutoScaleMode.Dpi;
         ClientSize=new Size(1000,760);MinimumSize=new Size(980,740);StartPosition=FormStartPosition.CenterScreen;BackColor=Color.White;
         engine=new Installer(AppContext.BaseDirectory,Paths.DefaultRoot,true,Environment.ProcessPath);
-        hasPayload=File.Exists(Path.Combine(AppContext.BaseDirectory,"package","pmdg-tablet-v2","manifest.json"));
+        navigraphView=new NavigraphView(engine,preview);
+        hasPayload=File.Exists(Path.Combine(AppContext.BaseDirectory,"package","zzz-lEFB","manifest.json"));
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(26,20,26,20),ColumnCount=1,RowCount=5};
         foreach(var height in new[]{58F,252F,0F,12F,48F})layout.RowStyles.Add(new RowStyle(height==0?SizeType.Percent:SizeType.Absolute,height==0?100:height));
-        var heading=new Label{Text="EFB v2",Font=new Font(Font.FontFamily,26,FontStyle.Bold),Dock=DockStyle.Fill,ForeColor=Color.FromArgb(0,105,174)};
+        var heading=new Label{Text="lEFB",Font=new Font(Font.FontFamily,26,FontStyle.Bold),Dock=DockStyle.Fill,ForeColor=Color.FromArgb(0,105,174)};
         var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,Margin=Padding.Empty};
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,320));
         header.Controls.Add(heading,0,0);
@@ -50,6 +53,7 @@ public sealed class SetupForm:Form {
         inputs.Controls.Add(airlabs,1,4);inputs.SetColumnSpan(airlabs,2);
         layout.Controls.Add(inputs,0,1);
         logTab.Controls.Add(output);airportTab.Controls.Add(airportView);tabs.TabPages.Add(logTab);tabs.TabPages.Add(airportTab);
+        navigraphTab.Controls.Add(navigraphView);tabs.TabPages.Add(navigraphTab);
         layout.Controls.Add(tabs,0,2);layout.Controls.Add(progress,0,3);
         var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3};footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,134));footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,184));footer.Controls.Add(status,0,0);footer.Controls.Add(uninstall,1,0);footer.Controls.Add(install,2,0);layout.Controls.Add(footer,0,4);
         Controls.Add(layout);
@@ -63,7 +67,7 @@ public sealed class SetupForm:Form {
         community.SelectedIndexChanged+=async(_,_)=>{var entry=detected.FirstOrDefault(x=>x.Community==community.Text);if(entry!=null)sim.Text=entry.Config;if(shown)await InitializeAirports();};
         community.Validated+=async(_,_)=>{if(shown)await InitializeAirports();};
         install.Click+=async(_,_)=>{var options=new InstallOptions(community.Text,sim.Text,Lan:true,Port:(int)port.Value,AutoStart:true,StartNow:false,AirlabsApiKey:airlabs.Text);await Work(()=>{LogThread(engine.Install(options,new ProgressRelay(LogThread)));LogThread(Ui.T("LAN 服务将在下次启动 MSFS 2024 时自动运行。"));});airportsLoaded=false;await InitializeAirports();};
-        uninstall.Click+=async(_,_)=>{if(MessageBox.Show(this,Ui.T("将移除 pmdg-tablet-v2 和 LAN 服务及其自动启动项，不恢复旧版本。是否继续？"),Ui.T("卸载 EFB v2"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes)await Work(()=>engine.Uninstall(new ProgressRelay(LogThread)));};
+        uninstall.Click+=async(_,_)=>{if(MessageBox.Show(this,Ui.T("将移除 zzz-lEFB 和 LAN 服务及其自动启动项，不恢复旧版本。是否继续？"),Ui.T("卸载 lEFB"),MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes)await Work(()=>engine.Uninstall(new ProgressRelay(LogThread)));};
         tabs.SelectedIndexChanged+=async(_,_)=>{if(tabs.SelectedTab==airportTab)await InitializeAirports();};
         airportView.RefreshRequested+=async(_,_)=>{
             var communityPath=community.Text;var configPath=sim.Text;AirportInventory? refreshed=null;
@@ -77,8 +81,8 @@ public sealed class SetupForm:Form {
         airportView.SelectionFailed+=e=>{Log(Ui.T("机场选择未保存：")+e.Message);status.Text=Ui.T("机场选择未保存");MessageBox.Show(this,e.Message,Ui.T("机场选择未保存"),MessageBoxButtons.OK,MessageBoxIcon.Error);};
         applyPort.Click+=async(_,_)=>{var value=(int)port.Value;await Work(()=>{engine.ApplyPort(value);LogThread(Ui.T("端口配置已更新，下次进入飞机时生效。\r\n")+engine.ConnectionDetails());});};
         FormClosing+=(_,e)=>{if(busy)e.Cancel=true;};
-        if(preview){community.Text=@"A:\Games\MSFS2024\Community";sim.Text=@"C:\Users\Pilot\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache";airlabs.Text="example-airlabs-key";Log(Ui.T("已载入现有安装。"));Log("http://192.168.1.20:8385/");Log(Ui.T("本机：")+"http://127.0.0.1:8385/");Log(Ui.T("配对码：")+"0042");Log(Ui.T("LAN 服务随 MSFS 2024 自动启动。"));}
-        else {Detect();Safe(()=>{airlabs.Text=engine.Airlabs().ApiKey;var state=engine.State();if(state!=null){community.Text=state.CommunityPath;sim.Text=state.SimConfigPath;var cfg=engine.Config();if(cfg!=null&&cfg.Port is >=1024 and <=65535)port.Value=cfg.Port;Log(Ui.T("已载入现有安装。"));if(state.WithLan){Log(engine.ConnectionDetails());Log(state.AutoStart?Ui.T("LAN 服务随 MSFS 2024 自动启动。"):Ui.T("安装 / 更新后将启用随 MSFS 2024 自动启动。"));}}if(!hasPayload)Log(Ui.T("此窗口可配置和卸载。安装或更新请从解压后的完整安装包运行。"));});}
+        if(preview){community.Text=@"A:\Games\MSFS2024\Community";sim.Text=@"C:\Users\Pilot\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache";airlabs.Text="example-airlabs-key";Log(Ui.T("已载入现有安装。"));Log("http://192.168.1.20:8385/");Log(Ui.T("本机：")+"http://127.0.0.1:8385/");Log(Ui.T("LAN 服务随 MSFS 2024 自动启动。"));}
+        else {Detect();Safe(()=>{engine.CleanupStorage(new ProgressRelay(Log));airlabs.Text=engine.Airlabs().ApiKey;var state=engine.State();if(state!=null){community.Text=state.CommunityPath;sim.Text=state.SimConfigPath;var cfg=engine.Config();if(cfg!=null&&cfg.Port is >=1024 and <=65535)port.Value=cfg.Port;Log(Ui.T("已载入现有安装。"));if(state.WithLan){Log(engine.ConnectionDetails());Log(state.AutoStart?Ui.T("LAN 服务随 MSFS 2024 自动启动。"):Ui.T("安装 / 更新后将启用随 MSFS 2024 自动启动。"));}}if(!hasPayload)Log(Ui.T("此窗口可配置和卸载。安装或更新请从解压后的完整安装包运行。"));});}
         Availability();
         Shown+=async(_,_)=>{shown=true;await InitializeAirports();};
     }
@@ -88,7 +92,7 @@ public sealed class SetupForm:Form {
             airlabs.PlaceholderText=Ui.T("可选；用于 Dispatch 随机真实航班");
             language.AccessibleName=Ui.T("语言");settingLanguage=true;
             try{language.SelectedIndex=Ui.Mode=="en"?1:Ui.Mode=="zh"?2:0;}finally{settingLanguage=false;}
-            airportView.ApplyLanguage();output.Text=string.Join(Environment.NewLine,logEntries.Select(Ui.Render))+Environment.NewLine;
+            airportView.ApplyLanguage();navigraphView.ApplyLanguage();output.Text=string.Join(Environment.NewLine,logEntries.Select(Ui.Render))+Environment.NewLine;
         }finally{ResumeLayout(true);}
     }
     async Task InitializeAirports(){
@@ -102,6 +106,7 @@ public sealed class SetupForm:Form {
         if(loaded!=null){airportView.ShowInventory(loaded);airportsLoaded=true;}
     }
     internal void PreviewAirportTab(){tabs.SelectedTab=airportTab;}
+    internal void PreviewNavigraphTab(){tabs.SelectedTab=navigraphTab;}
     static AirportInventory PreviewAirports()=>AirportInventoryStore.Normalize(new AirportInventory{Airports=[
         new("EDDF",[],"Frankfurt Airport",false,Creator:"Example Studio A"),new("EGLL",[],"London Heathrow Airport",Creator:"Example Studio B"),new("OMDB",[],"Dubai International Airport",Creator:"Example Studio C"),
         new("VHHH",[],"Hong Kong International Airport",Creator:"Example Studio A"),new("YBBN",[],"Brisbane Airport"),new("YMML",[],"Melbourne Airport",Creator:"Example Studio B")]});
@@ -113,7 +118,7 @@ public sealed class SetupForm:Form {
     void Log(string text){if(InvokeRequired){LogThread(text);return;}logEntries.Add(text);var translated=Ui.Render(text);output.AppendText(translated+Environment.NewLine);if(!preview){try{EnsureLog();File.AppendAllText(logPath!,DateTimeOffset.Now.ToString("o")+" "+translated+Environment.NewLine);}catch{}}}
     void LogThread(string text){if(!IsDisposed)BeginInvoke(new Action(()=>Log(text)));}
     void Safe(Action action){try{action();}catch(Exception e){Log(Ui.T("错误：")+e.Message);}}
-    void Availability(){InstallState? state=null;try{if(!preview)state=engine.State();}catch{}inputs.Enabled=!busy;language.Enabled=!busy;applyPort.Enabled=!busy&&state?.WithLan==true;airportView.SetBusy(busy);install.Enabled=!busy&&(hasPayload||preview);uninstall.Enabled=!busy&&state!=null;}
+    void Availability(){InstallState? state=null;try{if(!preview)state=engine.State();}catch{}inputs.Enabled=!busy;language.Enabled=!busy;applyPort.Enabled=!busy&&state?.WithLan==true;airportView.SetBusy(busy);navigraphView.SetBusy(busy);install.Enabled=!busy&&(hasPayload||preview);uninstall.Enabled=!busy&&state!=null;}
     async Task Work(Action action,bool quiet=false){if(busy)return;busy=true;Availability();progress.Style=ProgressBarStyle.Marquee;if(!quiet)status.Text=Ui.T("正在处理，请勿关闭窗口…");try{await Task.Run(action);if(!quiet)status.Text=Ui.T("操作完成");}catch(Exception e){status.Text=Ui.T("未完成，请查看下方原因");Log(Ui.T("失败：")+e);MessageBox.Show(this,e.Message+Ui.T("\r\n\r\n完整信息已保存在日志中。"),Ui.T("操作未完成"),MessageBoxButtons.OK,MessageBoxIcon.Error);}finally{busy=false;progress.Style=ProgressBarStyle.Blocks;Availability();}}
     sealed class ProgressRelay(Action<string> report):IProgress<string>{public void Report(string value)=>report(value);}
 }

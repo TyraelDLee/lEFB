@@ -1,6 +1,43 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#474d52"><title>EFB v2 LAN</title><link rel="stylesheet" href="/client.css"><link rel="stylesheet" href="/lan-controls.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="theme-color" content="#474d52"><meta name="apple-mobile-web-app-title" content="lEFB"><title>lEFB</title><link rel="stylesheet" href="/client.css"><link rel="stylesheet" href="/lan-controls.css"><link rel="stylesheet" href="/quick.css"></head>
 <body>
 <div id="standalone-top-background" aria-hidden="true"></div>
-<form id="pair" hidden><h1>Connect to your EFB</h1><p>Enter the 4-digit pairing code shown in the installer. Load a PMDG aircraft and open its EFB in MSFS 2024.</p><label>Pairing code <input id="key" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="current-password" required></label><button>Connect</button><p id="pair-error"></p></form>
-<main id="viewport"><div id="surface"><iframe id="screen" title="PMDG EFB" sandbox="allow-same-origin allow-scripts allow-forms"></iframe></div><div id="offline"><p id="status" role="status">Waiting for the simulator EFB…</p><div id="lan-controls" data-lan-controls><span id="lan-aircraft" aria-label="Current aircraft">—</span><button id="side" type="button" role="switch" aria-checked="false" aria-label="First officer tablet" value="CA" title="Switch captain / first officer tablet"><span class="lan-side-ca">CA</span><span class="lan-side-track" aria-hidden="true"><span class="lan-side-thumb"></span></span><span class="lan-side-fo">FO</span></button><button id="reconnect" type="button" title="Re-sync EFB" aria-label="Re-sync EFB"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4 17v-5h5M19 11a7 7 0 0 0-12-4L4 10m16 4-3 3A7 7 0 0 1 5 13"/></svg></button></div></div></main><script src="/client-gestures.js"></script><script src="/client.js"></script></body></html>
+<main id="viewport">
+  <div id="surface"><iframe id="screen" title="Simulator EFB" sandbox="allow-same-origin allow-scripts allow-forms"></iframe></div>
+  <div id="offline"><p id="status" role="status">Waiting for the simulator EFB…</p></div>
+  <button id="drawer-open" type="button" aria-label="Open lEFB settings" aria-haspopup="dialog" aria-controls="lan-controls"></button>
+  <button id="quick-ball" type="button" hidden aria-label="Quick menu. Hold for Home" aria-haspopup="dialog" aria-controls="quick-menu"></button>
+</main>
+<dialog id="quick-menu" aria-label="EFB shortcuts">
+  <div id="quick-ring" tabindex="-1" autofocus><div id="quick-disc"></div></div>
+</dialog>
+<div id="quick-notice" role="status" hidden></div>
+<dialog id="lan-controls" aria-labelledby="drawer-title">
+  <div id="drawer-panel" tabindex="-1" autofocus>
+  <header><h1 id="drawer-title">lEFB · Settings</h1><span id="lan-aircraft" aria-label="Current aircraft">—</span></header>
+  <form id="connection-form" aria-labelledby="connection-heading">
+    <h2 id="connection-heading">Connection settings</h2>
+    <label for="lan-host">Host IP address</label>
+    <input id="lan-host" type="text" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" required>
+    <label for="lan-port">LAN port</label>
+    <input id="lan-port" type="number" inputmode="numeric" min="1" max="65535" step="1" required>
+    <button id="reconnect" type="submit">Connect</button>
+  </form>
+  <section aria-labelledby="efb-heading">
+    <h2 id="efb-heading">EFB</h2>
+    <button id="side" type="button" role="switch" aria-checked="false" aria-label="Use right side EFB" value="CA"><span class="lan-side-ca">Left side</span><span class="lan-side-track" aria-hidden="true"><span class="lan-side-thumb"></span></span><span class="lan-side-fo">Right side</span></button>
+  </section>
+  <section aria-labelledby="quick-heading">
+    <h2 id="quick-heading">Floating button</h2>
+    <label class="quick-setting">Show floating button <input id="quick-enabled" type="checkbox" role="switch" checked></label>
+    <label class="quick-setting" for="quick-opacity">Opacity <output id="quick-percent" for="quick-opacity">80%</output></label>
+    <input type="range" id="quick-opacity" min="10" max="100" value="80" step="1">
+  </section>
+  <section aria-labelledby="apps-heading">
+    <h2 id="apps-heading">Installed apps</h2>
+    <div id="installed-apps"></div>
+  </section>
+  </div>
+  <span id="drawer-arrow" aria-hidden="true"></span>
+</dialog>
+<script src="/client-pinch.js"></script><script src="/client-gestures.js"></script><script src="/client-maps.js"></script><script src="/quick.js"></script><script src="/client.js"></script></body></html>

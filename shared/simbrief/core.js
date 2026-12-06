@@ -93,7 +93,16 @@
   if(factor)p.fuelfactor=String(1+(factor[1]==='M'?-1:1)*+factor[2]/100);
   return p;
  }
- function routeQuery(p) {return {orig:p.orig,dest:p.dest,type:p.type,targetfl:p.fl,origrwy:p.origrwy,destrwy:p.destrwy};}
+ // Match Dispatch's Route Finder form. Its search response supplies estimates
+ // before generation; a personal airframe ID must remain intact in `type`.
+ function routeQuery(p,routes) {
+  var first=Array.isArray(routes)&&routes[0]||{},estimate=Object.assign({},first.sample_result||{},first);
+  function positive(value){var text=str(value);return /^\d+(?:\.\d+)?$/.test(text)&&+text>0?text:'';}
+  var altitude=upper(p.fl);if(/^FL\d{2,3}$/.test(altitude))altitude=String(+altitude.slice(2)*100);
+  return {orig:upper(p.orig),dest:upper(p.dest),type:str(p.type),targetfl:positive(altitude)||positive(estimate.estimated_altitude),
+   force_track:'',disable_tracks:'1',origrwy:upper(p.origrwy)||upper(estimate.origin_runway),destrwy:upper(p.destrwy)||upper(estimate.destination_runway),
+   avoid_airways:'',include_fixes:'',targettas:positive(estimate.estimated_speed),route_type:''};
+ }
  // Dispatch format_data(..., 'time') accepts HH:mm[:ss], not just seconds.
  function durationSeconds(value){
   if(value==null||value===''||typeof value==='boolean')return null;

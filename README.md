@@ -45,7 +45,7 @@ These products, accounts, and subscriptions are provided separately. You can use
 ### 1. Install on the simulator PC
 
 1. Close MSFS 2024 and extract the **complete release ZIP**.
-2. Run **EfbV2Setup.exe** from the extracted folder.
+2. Run **lEFBSetup.exe** from the extracted folder.
 3. Check the detected **Community folder**. If necessary, use **Browse** to select the folder used by your MSFS 2024 installation.
 4. Check the **MSFS config folder**. This is the folder containing `UserCfg.opt`, used to configure automatic startup.
 5. Keep the default **LAN port, 8385**, or choose an available port if another application uses it.
@@ -142,16 +142,16 @@ Open Setup's **Installed airports** tab to choose which airports Dispatch should
 
 Setup checks Community and associated MSFS 2024 package locations, including Community2024, Official2020, Official2024, and StreamedPackages. Detection depends on the available package information, so review the list and exclude entries you do not want to use. A detected entry does not guarantee that the scenery is currently enabled.
 
-Your list is saved locally in `%LOCALAPPDATA%\EfbV2Bridge\installed-airports.json`. Setup loads the saved list when reopened, or creates one if none exists. Scanning runs during installation/update or a manual refresh, rather than continuously while flying.
+Your list is saved locally in `%LOCALAPPDATA%\lEFB\installed-airports.json`. Setup loads the saved list when reopened, or creates one if none exists. Scanning runs during installation/update or a manual refresh, rather than continuously while flying.
 
 ## Update, configure, or uninstall
 
-- **Update:** close MSFS, extract the new complete release, and run its **EfbV2Setup.exe**. Select **Install / Update**. Existing port, pairing code, AirLabs key, and airport selections are retained during a normal update.
+- **Update:** close MSFS, extract the new complete release, and run its **lEFBSetup.exe**. Select **Install / Update**. Existing port, pairing code, AirLabs key, and airport selections are retained during a normal update.
 - **Change the port:** close MSFS, reopen Setup, enter the new LAN port, and select **Apply port**. Use the new address when reconnecting after restarting the simulator.
 - **Change the AirLabs key:** enter the new key in Setup from a complete release bundle and select **Install / Update**.
 - **Uninstall:** close MSFS and select **Uninstall** in Setup. This removes this project's EFB package, LAN service, and automatic startup entry. Local configuration is retained.
 
-Updates replace this project's `pmdg-tablet-v2` package without modifying PMDG's aircraft packages.
+Updates replace this project's `zzz-lEFB` package without modifying PMDG's aircraft packages.
 
 ## Troubleshooting
 
@@ -173,4 +173,3 @@ Updates replace this project's `pmdg-tablet-v2` package without modifying PMDG's
 - Navigraph maps are unavailable on LAN, although Navigraph charts are supported through the simulator's EFB login.
 - Dispatch requires the official SimBrief EFB app's shared login. Its route preview is simplified and does not reproduce every feature of the SimBrief website.
 - AirLabs destination selection uses returned route data and does not automatically retrieve every page of results.
-

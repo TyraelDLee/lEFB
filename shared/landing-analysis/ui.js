@@ -132,6 +132,7 @@
             page.id = 'landing_analysis'; page.style.display='none';
             var view = new View(page,service);
             var button = node('button','',null,document.getElementById('remote-app-launchers'));
+            button.setAttribute('data-lefb-app','landing');
             button.type='button'; button.setAttribute('aria-label','Landing Analysis');
             var icon = node('img','',null,button); icon.src=base+'/landing-analysis/icon.svg'; icon.alt='';
             var label = node('span','','Landing Analysis',button);

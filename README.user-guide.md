@@ -1,79 +1,43 @@
-# PMDG Tablet 2 - A data driven EFB streamed over LAN
+# lEFB - Remote EFB for PMDG 737, 777 and iniBuilds A380
 
-PMDG Tablet 2 extends PMDG's tablet in MSFS 2024 with GSX Pro, BeyondATC, IniJetway, Landing Analysis, and Dispatch for SimBrief flight planning. It also provides a lightweight service that lets you view and control the EFB from another device on the same LAN, such as an iPad.
+Control the captain's or first officer's EFB from an iPad, Android tablet or second computer in **Microsoft Flight Simulator 2024**. Open it in your browser or use the optional Android app.
 
-The LAN connection uses a data-driven approach: it sends page content, state, and user input instead of a video stream. Your simulator remains responsible for the aircraft functions, while the client provides mouse and touchscreen control.
+lEFB uses data-driven synchronization to keep latency and overhead low. Your device renders the interface locally without streaming video. The interface is fully optimized for touchscreens and supports a wide range of gestures, including swiping, dragging and pinching to zoom.
 
+## Five Extra Apps for Your EFB
 
-## Supported aircraft
-- 737-600
-- 737-700 all variants
-- 737-800 all variants
-- 737-900 all variants
-- 777-200ER
-- 777-300ER
-- 777-200LR/F
+All five apps also work directly in the cockpit without a second device.
 
+- **Dispatch** - Plan flights with your saved SimBrief airframes, compare routes and generate a briefing. An optional AirLabs key lets you pick real flights and favour installed airports.
+- **GSX Remote** - Request ground services and manage pushback from the tablet.
+- **BeyondATC** - Follow radio conversations, select actions and change frequencies.
+- **IniJetway** - Assign individual jetways to aircraft doors at compatible iniBuilds airports.
+- **Landing Analysis** - Review touchdown G, landing rate, pitch, speed and wind across your last 100 landings.
 
-## Supported features
+## Compatibility and Requirements
 
-### In sim
-- Everything from the original tablet.
-- GSX Pro integration (GSX Pro needed)
-- BATC toolbar integration (BATC needed)
-- Landing analysis
-- IniJetway multi-jetway control at compatible airports.
-- Dispatch for SimBrief flight planning, with optional Real-world flight selection.
+**MSFS 2024 only.** Install at least one supported aircraft before running Setup.
 
-### On LAN device
-- PMDG maps
-- Navigraph charts (Navigraph account setup in EFB needed)
-- Everything in performance calculation 
-- Everything in ground operations
-- Everything in Weight & Balance
-- GSX Pro integration (GSX Pro needed)
-- BATC toolbar integration (BATC needed)
-- Landing analysis
+- PMDG 737-600, -700, -800, -900 or -900ER
+- PMDG 777-200ER, -200LR, -300ER or 777F
+- iniBuilds A380 **(experimental)**
 
-The LAN device controls the selected EFB in the simulator. It is not a separate, offline copy of the aircraft systems. Navigraph charts use the existing login in the simulator's EFB.
+**Dispatch** requires the official **SimBrief EFB App** for MSFS 2024. Install it separately, then open it on the built-in MSFS EFB and sign in with your Navigraph account.
 
-### Dispatch (SimBrief)
-- Based on the official SimBrief EFB app.
+GSX Remote and BeyondATC require their respective software. Navigraph features require a suitable subscription.
 
-#### AirLabs flight selection
-Enter an optional AirLabs API key in the installer to use real route data.
+## Installation and Connection
 
-- **Destination Pick:** enter an airline and departure airport, then select Pick to fill a random destination and its flight number. The flight number is numeric only; the airline stays in its own field.
-- **Prefer installed airport:** enabled by default. Queries routes to airports found in your local scenery list first. If no matching route is returned, it falls back to an unrestricted destination query. Turn it off to query without an installed-airport preference.
-- **Flight number Pick:** looks for a flight number matching the airline, departure, and destination. If no matching number is returned, or no API key is configured, it generates a random number. It does not change the destination.
+1. Close MSFS 2024, extract the complete Windows ZIP and run **lEFBSetup.exe**.
+2. Check the detected folders and select **Install / Update**.
+3. Start MSFS, load your aircraft and power on the EFB. The bridge starts automatically.
+4. On the same local network, open the address from Setup's **Log** tab in your browser. In the Android app (Android 10+), enter the PC's IP address and port separately. The default port is **8385**.
 
-Both destination and flight number remain manually editable. If an airframe is already selected, changing the destination can start route and alternate planning automatically. AirLabs results are cached to reduce repeated requests. Aircraft type is not used to filter AirLabs routes.
+Find the apps in the **PMDG home screen dock** or scroll below **Settings** on the right of the **A380 dashboard**. On your remote device, tap the floating button for shortcuts or hold it to return Home.
 
-AirLabs is optional. SimBrief planning and the random flight-number fallback work without it; real destination selection requires an API key. API errors are shown in the app instead of being treated as a confirmed absence of routes.
+## Known Limitations
 
-### IniJetway
-
-Control compatible iniBuilds multi-jetways from the PMDG tablet. The app shows the current airport and nearest identified gate, and lets you assign available jetways to supported aircraft doors.
-
-The airport must include compatible multi-jetway support. This feature does not add multi-jetways to airports which do not provide them.
-
-### Landing Analysis
-
-Records touchdown G, vertical speed, pitch, indicated and ground speed, wind, sideslip, and bounces. The page shows the current landing alongside details of a selected previous landing.
-
-## Installation
-Simply run the installer. MSFS location will be automatically detected. The default port number is 8385, and it is configurable.
-
-After installation, you will get your host's LAN IP address, the port number, and a pairing code.
-
-### On the client device
-- Open the browser, navigate to your host by using LAN IP plus port number
-- For the first time setup, you need type the pairing code.
-
-
-## Performance
-There will be a lightweight host (~60 MB of RAM) on your host machine; it will start and shut down automatically with the sim.
-
-## Limitation
-- Navi map is not supported yet.
-- May support MSFS2020, but not been tested and extra configuration will be needed.
+- Remote control requires a running cockpit EFB. Use a trusted network as there is no pairing code.
+- **PMDG** - Turn on the cockpit EFB screen before connecting from your device. To have the screen turn on automatically, open **General Preferences** on the PMDG EFB and set **Start with Screen On** to **YES**.
+- A380 support depends on the aircraft version. Its remote enroute map may show MSFS imagery or an airport diagram.
+- For the remote PMDG Navigraph map, sign in under **lEFB Setup → Navigraph**. Charts use the cockpit EFB's sign-in.

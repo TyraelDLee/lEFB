@@ -1,16 +1,57 @@
-/* Shared by the waiting page and the mirrored native status bar. */
-#lan-controls { display:flex; align-items:center; justify-content:center; gap:8px; white-space:nowrap; color:#f3f6f8; font:19px/1 Arial,sans-serif; }
-#lan-controls #lan-aircraft { display:block; flex:0 0 auto; min-width:104px; text-align:center; font:inherit; letter-spacing:normal; color:inherit; }
-#lan-controls button { appearance:none; -webkit-appearance:none; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; height:36px; margin:0; padding:0; border:0; border-radius:18px; background:transparent; color:inherit; font:inherit; box-shadow:none; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
-#lan-controls #side { gap:8px; width:130px; padding:0 8px; }
-#lan-controls .lan-side-ca, #lan-controls .lan-side-fo { display:block; width:26px; text-align:center; font-weight:inherit; color:inherit; }
-#lan-controls #side[aria-checked="false"] .lan-side-ca, #lan-controls #side[aria-checked="true"] .lan-side-fo { color:#fff; font-weight:700; }
-#lan-controls .lan-side-track { display:block; position:relative; flex:0 0 38px; height:20px; border-radius:12px; background:#226789; box-shadow:inset 0 0 0 1px #ffffff25; }
-#lan-controls .lan-side-thumb { display:block; position:absolute; left:3px; top:3px; width:14px; height:14px; border-radius:50%; background:#f5fafc; box-shadow:0 1px 3px #0005; transition:transform .16s ease; }
-#lan-controls #side[aria-checked="true"] .lan-side-thumb { transform:translateX(18px); }
-#lan-controls #reconnect { width:36px; color:#e5edf2; }
-#lan-controls #reconnect svg { display:block; width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
-#lan-controls button:hover { background:#ffffff12; }
-#lan-controls button:active { background:#ffffff22; }
-#lan-controls button:focus-visible { outline:2px solid #67c9f5; outline-offset:-2px; }
-@media(prefers-reduced-motion:reduce) { #lan-controls .lan-side-thumb { transition:none; } }
+#drawer-open {
+  position: absolute; top: 50%; left: 0; transform: translateY(-50%);
+  width: 34px; height: 108px; padding: 0; border: 0; background: transparent;
+  touch-action: manipulation;
+}
+#drawer-open::before {
+  content: ""; display: block; width: 6px; height: 72px; margin-left: 11px;
+  border-radius: 6px; background: #66bbdf;
+}
+html.drawer-active #drawer-open {visibility:hidden}
+#drawer-open:hover::before, #drawer-open:focus-visible::before {background: #84d5f2;}
+#lan-controls {
+  margin: 0; inset: var(--efb-safe-top,0px) auto auto var(--efb-safe-left,0px);
+  width: min(360px, 88vw); height: calc(100% - var(--efb-safe-top,0px) - var(--efb-safe-bottom,0px));
+  max-width: none; max-height: none; padding:0; overflow: visible;
+  border: 0; color: #edf1f3; background: transparent; font: 16px/1.4 system-ui,sans-serif;
+  transform:translateX(-100%);transition:transform .26s cubic-bezier(.22,.78,.2,1);
+}
+#drawer-panel {width:100%;height:100%;padding:24px 20px;overflow:auto;overscroll-behavior:contain;background:#2d3338}
+#lan-controls::backdrop {background: rgb(0 0 0 / 0%);transition:background .25s}
+#lan-controls.shown {transform:none}
+#lan-controls.shown::backdrop {background:rgb(0 0 0 / 55%)}
+#drawer-arrow {position:absolute;left:calc(100% + 11px);top:50%;width:6px;height:0;pointer-events:none}
+#drawer-arrow::before,#drawer-arrow::after {content:"";position:absolute;left:0;bottom:-3px;width:6px;height:39px;background:#66bbdf;border-radius:6px;transform-origin:50% calc(100% - 3px);transition:transform .16s ease}
+#drawer-arrow::after {top:-3px;transform-origin:50% 3px}
+.shown #drawer-arrow::before {transform:translateX(12px) rotate(-19deg)}
+.shown #drawer-arrow::after {transform:translateX(12px) rotate(19deg)}
+#lan-controls.settled #drawer-arrow::before {transform:rotate(19deg)}
+#lan-controls.settled #drawer-arrow::after {transform:rotate(-19deg)}
+#lan-controls header {display:flex; align-items:center; gap:12px; margin-bottom:18px;}
+#lan-controls h1 {margin:0; font-size:22px; line-height:1.2;}
+#lan-aircraft {margin-left:auto; text-align:right; color:#c6d4db; overflow-wrap:anywhere;
+  cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;padding:10px 0;}
+#lan-controls h2 {margin:0; font-size:19px; line-height:1.3;}
+#connection-form, #lan-controls section {margin-top:24px;}
+#connection-form {display:grid; gap:8px;}
+#connection-form label {margin-top:8px; font-weight:600;}
+#connection-form input, #lan-controls button {min-height:46px;}
+#reconnect {width:100%;}
+#reconnect {margin-top:8px; background:#007bbb; color:white; border:0;}
+#side {margin-top:8px; width:100%; display:flex; align-items:center; justify-content:center; gap:10px; border:0; background:transparent; font-weight:400;}
+#side[aria-checked="false"] .lan-side-ca, #side[aria-checked="true"] .lan-side-fo {font-weight:700;}
+.lan-side-track {position:relative; width:38px; height:20px; border-radius:12px; background:#226789;}
+.lan-side-thumb {position:absolute; left:3px; top:3px; width:14px; height:14px; border-radius:50%; background:#f5fafc;}
+#side[aria-checked="true"] .lan-side-thumb {transform:translateX(18px);}
+.quick-setting {display:flex;align-items:center;justify-content:space-between;min-height:44px}
+#quick-percent {color:#a5d9ef;font-variant-numeric:tabular-nums}
+.quick-setting input[type=checkbox] {appearance:none;margin:0;flex:none;width:42px;height:24px;border:0;border-radius:14px;background:#667480;padding:3px;cursor:pointer}
+.quick-setting input[type=checkbox]::before {content:"";display:block;width:18px;height:18px;border-radius:50%;background:white;transition:transform .16s}
+.quick-setting input[type=checkbox]:checked {background:#008acb}
+.quick-setting input[type=checkbox]:checked::before {transform:translateX(18px)}
+#installed-apps {margin-top:8px}
+#installed-apps label {min-height:50px;gap:12px;cursor:pointer}
+#installed-apps img {width:30px;height:30px;object-fit:contain}
+#installed-apps input {margin-left:auto}
+#quick-opacity {display:block;width:100%;padding:0;margin:0;height:32px;accent-color:#59bce8;cursor:pointer}
+@media (prefers-reduced-motion:reduce){#lan-controls,#lan-controls::backdrop,#drawer-arrow::before,#drawer-arrow::after{transition:none}}

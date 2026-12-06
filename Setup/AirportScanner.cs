@@ -60,7 +60,7 @@ public static class AirportScanner {
         void Package(string path,string source) {
             if(!visited.Add(Path.GetFullPath(path)))return;
             var id=Path.GetFileName(path);
-            if(id.Equals("pmdg-tablet-v2",StringComparison.OrdinalIgnoreCase))return;
+            if(id.Equals("zzz-lEFB",StringComparison.OrdinalIgnoreCase))return;
             var metadata=File.Exists(Path.Combine(path,"manifest.json"))?path:Path.Combine(path,"content");
             using var manifest=Read(Path.Combine(metadata,"manifest.json"),2*1024*1024,warnings,id);
             var m=manifest?.RootElement;

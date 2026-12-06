@@ -38,7 +38,7 @@
    return null;
   }
   function scroll(e){
-   const n=e.target;if(!n?.__efbId||!env.online())return;
+   const n=e.target;if(!n?.__efbId||!env.online()||env.blocked?.(n))return;
    const expected=echo.get(n);if(expected){echo.delete(n);if(Math.abs(n.scrollLeft-expected.x)<1&&Math.abs(n.scrollTop-expected.y)<1)return;}
    const g=fresh(n,'scroll');g.x=n.scrollLeft;g.y=n.scrollTop;g.changed=true;g.token=null;clearTimeout(g.deadline);settle(g);
   }
@@ -62,7 +62,7 @@
    if(!env.online())return;
    if(e.touches.length!==1){if(mapTouch){e.preventDefault();endMap(true);}for(const g of states.values())if(g.kind==='scroll'){g.touching=false;settle(g);}return;}
    const target=e.target,map=target.closest?.('.leaflet-container');
-   if(map&&!target.closest('.leaflet-control,button,a,input,select,textarea')){
+   if(map&&!env.blocked?.(map)&&!target.closest('.leaflet-control,button,a,input,select,textarea')){
     const view=record(map)?.view,pane=map.querySelector('.leaflet-map-pane');
     if(view?.kind!=='map'||!pane)return; // Older hosts keep the existing event path.
     e.preventDefault();e.stopImmediatePropagation();mapMouseUntil=Date.now()+800;
@@ -73,7 +73,7 @@
     const t=e.touches[0];g.touchId=t.identifier;g.startX=t.clientX;g.startY=t.clientY;g.oldDx=g.dx;g.oldDy=g.dy;g.moved=false;g.touching=true;mapTouch=g;
     return;
    }
-   const n=scrollParent(target);if(n){const g=fresh(n,'scroll');g.touching=true;clearTimeout(g.timer);}
+   const n=scrollParent(target);if(n&&!env.blocked?.(n)){const g=fresh(n,'scroll');g.touching=true;clearTimeout(g.timer);}
   },{capture:true,passive:false});
   doc.addEventListener('touchmove',e=>{
    const g=mapTouch;if(!g)return;

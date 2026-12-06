@@ -11,7 +11,27 @@ sealed class NativeResources {
     readonly Dictionary<string,Failure> failures=new();
     public record Failure(string Id,string Kind,string Reason,int Status,string Mime,DateTime Updated);
     int bytes;
-    public record Resource(byte[] Data,string Mime);
+    public record Resource(byte[] Data,string Mime,bool Artwork);
+    // Hold only completed A380 UI artwork across a break in the instrument
+    // socket. No extra copy of the image buffers, no disk cache.
+    public Dictionary<string,Resource> SaveArtwork() {
+        var result=new Dictionary<string,Resource>();
+        int budget=32*1024*1024;
+        lock(gate)foreach(var (key,item) in ready) {
+            if(!item.Artwork || item.Data.Length>budget)continue;
+            result[key]=item;budget-=item.Data.Length;
+        }
+        return result;
+    }
+    public string[] RestoreArtwork(string epoch,Dictionary<string,Resource> saved) {
+        var ids=new List<string>();
+        if(!Regex.IsMatch(epoch,@"\A[a-zA-Z0-9-]{1,80}\z"))return [];
+        foreach(var (key,item) in saved) {
+            if(!key.StartsWith(epoch+"/",StringComparison.Ordinal))continue;
+            ready[key]=item;bytes+=item.Data.Length;ids.Add(key[(epoch.Length+1)..]);
+        }
+        return ids.ToArray();
+    }
     sealed class Upload(string mime,int count) {public string Mime=mime;public int Count=count,Next;public StringBuilder Text=new();}
     static string Key(string epoch,string id) {
         if(!Regex.IsMatch(epoch,@"\A[a-zA-Z0-9-]{1,80}\z")||!Regex.IsMatch(id,@"\A[0-9]{1,12}\z"))throw new JsonException("Invalid resource id");
@@ -32,7 +52,8 @@ sealed class NativeResources {
             byte[] decoded;try{decoded=Convert.FromBase64String(upload.Text.ToString());}catch(FormatException){throw new JsonException("Invalid image data");}
             var oldSize=ready.TryGetValue(key,out var old)?old.Data.Length:0;
             if(bytes-oldSize+decoded.Length>MaxBytes || (ready.Count>=512&&old==null))throw new JsonException("Image cache full");
-            ready[key]=new(decoded,mime);failures.Remove(message.GetProperty("id").GetString()!);bytes+=decoded.Length-oldSize;return true;
+            bool artwork=message.TryGetProperty("kind",out var kind)&&kind.ValueKind==JsonValueKind.String&&kind.GetString()=="a380-image";
+            ready[key]=new(decoded,mime,artwork);failures.Remove(message.GetProperty("id").GetString()!);bytes+=decoded.Length-oldSize;return true;
         }
     }
     public Resource? Get(string epoch,string id){lock(gate){return ready.GetValueOrDefault(Key(epoch,id));}}

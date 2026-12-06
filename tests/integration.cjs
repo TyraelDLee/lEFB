@@ -9,15 +9,15 @@ const load = createRequire(path.join(deps,'placeholder.cjs'));
 const {chromium} = load('playwright');
 const {ws: WebSocket, wsServer: WebSocketServer} = require(path.join(deps,'playwright-core/lib/utilsBundle.js'));
 const base = path.resolve(__dirname,'..');
-const bundle = path.resolve(base,process.env.EFB_TEST_BUNDLE || 'dist/EfbV2-LAN');
+const bundle = path.resolve(base,process.env.EFB_TEST_BUNDLE || 'dist/lEFB-1.0');
 const output = path.join(__dirname,'results'); fs.mkdirSync(output,{recursive:true});
 const port = 18385, hostPort = 18386, gsxPort = 18387, batcPort = 18388;
-const key = '0042', hostKey = 'integration-test-host-secret-000000000';
+const hostKey = 'integration-test-host-secret-000000000';
 // Never let service startup write test credentials into the distributable payload.
 const testPackage=fs.mkdtempSync(path.join(output,'browser-package-'));
 const configPath = path.join(testPackage,'test-config.json');
-fs.cpSync(path.join(bundle,'package/pmdg-tablet-v2'),testPackage,{recursive:true});
-fs.writeFileSync(configPath,JSON.stringify({Port:port,BindAddress:'127.0.0.1',PairingKey:key,HostKey:hostKey,PackagePath:testPackage,GsxPort:gsxPort,BatcPort:batcPort}));
+fs.cpSync(path.join(bundle,'package/zzz-lEFB'),testPackage,{recursive:true});
+fs.writeFileSync(configPath,JSON.stringify({Port:port,BindAddress:'127.0.0.1',HostKey:hostKey,PackagePath:testPackage,GsxPort:gsxPort,BatcPort:batcPort}));
 const tablet=path.join(testPackage,'html_ui/Pages/VCockpit/Instruments/PMDGTablet');
 const entry=fs.readFileSync(path.join(tablet,'pmdg-777-300ER/PMDGTabletCA.html'),'utf8');
 const imports=[...entry.matchAll(/<script\b[^>]*import-script="([^"]*\/lan-bridge\/[^\"]+)"[^>]*><\/script>/g)].map(m=>m[1]);
@@ -34,11 +34,15 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
  try {
   for(const p of [gsxPort,batcPort]) { const wss=new WebSocketServer({port:p,host:'127.0.0.1'}); sockets.push(wss);wss.on('connection',s=>s.on('message',(b,isBinary)=>s.send(b,{binary:isBinary}))); }
   server=http.createServer((req,res)=>{if(imports.includes(req.url)){res.setHeader('Content-Type','application/javascript');res.end(fs.readFileSync(path.join(tablet,'lan-bridge',path.basename(req.url))));}else if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end(fixture().replace('<script src="/host.js"></script>',bootstrap));}else {const file=path.join(testPackage,'html_ui',req.url.split('?')[0]);if(fs.existsSync(file)&&fs.statSync(file).isFile()){res.setHeader('Content-Type',file.endsWith('.css')?'text/css':file.endsWith('.png')?'image/png':file.endsWith('.woff2')?'font/woff2':'application/octet-stream');res.end(fs.readFileSync(file));}else res.end('fixture iframe');}});await new Promise(r=>server.listen(hostPort,'127.0.0.1',r));
-  proc=spawn(path.join(bundle,'service/EfbLanBridge.exe'),['--config',configPath],{windowsHide:true,stdio:'ignore'});
+  proc=spawn(path.join(bundle,'service/lEFB.exe'),['--config',configPath],{windowsHide:true,stdio:'ignore'});
   await until(async()=>{try{return (await fetch(`http://127.0.0.1:${port}/health`)).ok}catch{return false}},'Bridge startup failed');
-  assert.equal((await fetch(`http://127.0.0.1:${port}/session`)).status,401);
-  assert.equal(await rejected(`ws://127.0.0.1:${port}/ws/client?side=CA`,{origin:`http://127.0.0.1:${port}`}),403);
-  assert.equal(await rejected(`ws://127.0.0.1:${port}/ws/host?side=CA&key=bad`),403); logs.push('Unauthenticated clients and invalid host keys rejected');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/session`)).status,404);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/pair`,{method:'POST'})).status,404);
+  const aliasedHost=await new Promise((resolve,reject)=>http.get({hostname:'127.0.0.1',port,path:'/',headers:{Host:`external.invalid:${port}`}},res=>{res.resume();resolve(res.statusCode);}).on('error',reject));
+  assert.equal(aliasedHost,403);
+  assert.equal(await rejected(`ws://127.0.0.1:${port}/ws/client?side=CA`,{origin:'https://external.invalid'}),403);
+  assert.equal(await rejected(`ws://127.0.0.1:${port}/ws/host?side=CA&key=bad`),403);
+  logs.push('Legacy pairing endpoints removed, unrelated host/origin and invalid simulator key rejected');
   browser=await chromium.launch({channel:'msedge',headless:true});
   const native=await browser.newPage({viewport:{width:2048,height:2048}});
   await native.addInitScript(()=>{const Original=WebSocket;window.WebSocket=class extends Original{constructor(...args){super(...args);window.__lastNativeSocket=this;}};});
@@ -48,34 +52,38 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
   await remote.addInitScript(()=>localStorage.setItem('efb-side','FO')); // Old preference must not override the new CA default.
   await native.goto(`http://127.0.0.1:${hostPort}/`);
   await native.evaluate(()=>Object.assign(document.getElementById('FullScreen').style,{position:'absolute',left:'0px',top:'0px',width:'2048px',height:'1562px',boxSizing:'border-box'}));
-  await remote.goto(`http://127.0.0.1:${port}/`);await remote.locator('#key').fill(key);await remote.locator('#pair button').click();
+  await remote.goto(`http://127.0.0.1:${port}/`);
   const screen=remote.frameLocator('#screen');await screen.locator('#calculate').waitFor();
-  await screen.locator('#StatusBar #side').waitFor();
-  assert.equal(await screen.locator('#side').getAttribute('aria-checked'),'false');
-  assert.equal(await screen.locator('#side').evaluate(n=>n.value),'CA');
-  assert.equal(await screen.locator('#lan-aircraft').textContent(),'777-300ER');
+  const openDrawer=async()=>{if(!await remote.locator('#lan-controls').isVisible())await remote.locator('#drawer-open').click();};
+  const resync=async()=>{await openDrawer();await remote.locator('#reconnect').click();};
+  assert.equal(await screen.locator('#StatusBar #side').count(),0);
+  await openDrawer();
+  assert.equal(await remote.locator('#side').getAttribute('aria-checked'),'false');
+  assert.equal(await remote.locator('#side').evaluate(n=>n.value),'CA');
+  assert.equal(await remote.locator('#lan-aircraft').textContent(),'777-300ER');
   const models=[['737-600','737-600'],['737-700BBJ','737-700'],['PMDG 737-800 PAX SSW BW','737-800'],['737-800BBJ2','737-800'],['737-900ER','737-900ER'],['777-200LR','777-200LR'],['777-200ER','777-200ER'],['777-F','777F'],['777-300ER','777-300ER']];
-  for(const [source,expected] of models){await native.evaluate(v=>window.__aircraftType=v,source);await until(async()=>await screen.locator('#lan-aircraft').textContent()===expected,'Aircraft label not normalized/updated: '+source);}
-  assert.equal(await screen.locator('.lan-side-ca').evaluate(n=>getComputedStyle(n).fontWeight),'700');
-  assert.equal(await screen.locator('.lan-side-fo').evaluate(n=>getComputedStyle(n).fontWeight),'400');
+  for(const [source,expected] of models){await native.evaluate(v=>window.__aircraftType=v,source);await until(async()=>await remote.locator('#lan-aircraft').textContent()===expected,'Aircraft label not normalized/updated: '+source);}
+  assert.equal(await remote.locator('.lan-side-ca').evaluate(n=>getComputedStyle(n).fontWeight),'700');
+  assert.equal(await remote.locator('.lan-side-fo').evaluate(n=>getComputedStyle(n).fontWeight),'400');
   logs.push('Aircraft metadata updates without DOM changes; subtype labels drop BBJ/PAX/SSW/BW and retain 900ER/200ER/200LR/F; fresh page defaults to CA despite saved FO');
-  assert.equal(await remote.locator('header').count(),0);
+  assert.equal(await remote.locator('#viewport > header').count(),0);
   assert.equal(await remote.locator('#viewport').evaluate(n=>n.getBoundingClientRect().height),1024);
-  assert.equal(await remote.locator('html').getAttribute('lang'),'en');assert.equal(await remote.locator('#pair h1').textContent(),'Connect to your EFB');
+  assert.equal(await remote.locator('html').getAttribute('lang'),'en');
+  assert.equal(await remote.locator('#pair').count(),0);
+  assert.equal((await remote.context().cookies()).length,0);
   assert.equal(await native.locator('#lan-controls').count(),0);
-  await screen.locator('#side').focus();
-  await screen.locator('#lan-controls').evaluate(n=>{window.originalLanControls=n;window.lanDetachments=0;new MutationObserver(ms=>{for(const m of ms)for(const r of m.removedNodes)if(r===n)window.lanDetachments++}).observe(n.parentElement,{childList:true})});
+  await remote.locator('#side').focus();
+  await remote.locator('#lan-controls').evaluate(n=>{window.originalLanControls=n;window.lanDetachments=0;new MutationObserver(ms=>{for(const m of ms)for(const r of m.removedNodes)if(r===n)window.lanDetachments++}).observe(n.parentElement,{childList:true})});
   await native.locator('#statusbar_time').evaluate(n=>n.textContent='00:01 LOCAL / 00:01 UTC');
   await until(async()=>await screen.locator('#statusbar_time').textContent()==='00:01 LOCAL / 00:01 UTC','Status bar patch not received');
-  assert(await screen.locator('#side').evaluate(n=>n.ownerDocument.activeElement===n));
-  await screen.locator('#reconnect').click();await wait(500);
-  assert(await screen.locator('#lan-controls').evaluate(n=>n===window.originalLanControls&&window.lanDetachments===0));
-  assert.equal(await screen.locator('#lan-controls').count(),1);
-  const controlsBox=await screen.locator('#lan-controls').boundingBox(),timeBox=await screen.locator('#statusbar_time').boundingBox(),homeBox=await screen.locator('#statusbar_home').boundingBox();
-  assert(controlsBox.x>=timeBox.x+timeBox.width-1&&controlsBox.x+controlsBox.width<=homeBox.x+1);
-  assert(await screen.locator('#lan-controls').evaluate(n=>n.scrollWidth<=n.clientWidth));
+  assert(await remote.locator('#side').evaluate(n=>n.ownerDocument.activeElement===n));
+  await resync();await wait(500);
+  assert(await remote.locator('#lan-controls').evaluate(n=>n===window.originalLanControls&&window.lanDetachments===0));
+  assert.equal(await remote.locator('#lan-controls').count(),1);
+  assert(await remote.locator('#lan-controls').isHidden());
+  assert(await screen.locator('#statusbar_home').isVisible());
   await screen.locator('#StatusBar').screenshot({path:path.join(output,'lan-statusbar.png')});
-  logs.push('External banner removed; LAN controls occupy native status-bar gap, remain focused/attached during patches and resync, and never appear in simulator DOM');
+  logs.push('Drawer controls remain attached on resync; the native status bar is visible');
   await screen.locator('#weight').fill('268');await screen.locator('#runway').selectOption({label:'25L'});await screen.locator('#calculate').click();
   await until(async()=>await native.locator('#result').textContent()==='V1 268 25L','Native operation not delivered');
   await until(async()=>await screen.locator('#result').textContent()==='V1 268 25L','Result not reflected');
@@ -101,9 +109,9 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
     await remote.setViewportSize(size);
     await remote.evaluate(()=>{const s=document.documentElement.style;for(const [k,v] of Object.entries({top:24,bottom:20,left:12,right:12}))s.setProperty('--efb-safe-'+k,v+'px')});
     await until(async()=>remote.evaluate(()=>{const v=document.getElementById('viewport').getBoundingClientRect(),s=document.getElementById('surface').getBoundingClientRect();return v.y===24&&v.x===12&&v.height===innerHeight-44&&v.width===innerWidth-24&&s.top>=v.top-.5&&s.bottom<=v.bottom+.5&&s.left>=v.left-.5&&s.right<=v.right+.5}),'Standalone content escaped safe area');
-    assert(await screen.locator('#StatusBar #side').isVisible());
+    assert(await remote.locator('#drawer-open').isVisible());
   }
-  await screen.locator('#reconnect').click();await wait(300);
+  await resync();await wait(300);
   assert(await remote.locator('#standalone-top-background').isVisible());
   assert.equal(await native.locator('#standalone-top-background').count(),0);
   await remote.evaluate(()=>{delete navigator.standalone;for(const k of ['top','bottom','left','right'])document.documentElement.style.removeProperty('--efb-safe-'+k);window.dispatchEvent(new Event('pageshow'))});
@@ -112,6 +120,7 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
   logs.push('Home-screen mode uses opaque fixed top surface and safe-area fit in both orientations; resync preserves surface; ordinary browser returns to full height; iOS system blur requires real-device check');
   await remote.setViewportSize({width:1194,height:834});
   await require('./gestures-lan.cjs')({native,remote,screen,tablet,output,until,wait});
+  await require('./pinch-lan.cjs')({native,remote,screen,tablet,output,until,wait}); logs.push('Two-finger chart and PMDG map pinch: local preview, one native commit, anchor/rotation preserved, cancellation and chart replacement safe');
   logs.push('LAN settled view commits: no intermediate scroll/map actions, late native patches cannot pull local views back, momentum batches once, chart identity and map lock changes cancel stale gestures; real PMDG Leaflet rotation and final centers verified');
   await native.evaluate(()=>{
     const pad=document.createElement('div');pad.id='map-fixture';pad.className='leaflet-container';pad.style.cssText='position:absolute;left:60px;top:650px;width:800px;height:250px;background:#264354';
@@ -158,7 +167,7 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
     window.legacyFrames=true;const send=WebSocket.prototype.send;
     WebSocket.prototype.send=function(value){const m=JSON.parse(value);if(window.legacyFrames&&(m.type==='frame'||m.type==='patch'))delete m.contentRect;return send.call(this,JSON.stringify(m));};
   });
-  await screen.locator('#reconnect').click();await wait(500);
+  await resync();await wait(500);
   assert(await remote.locator('#screen').evaluate(n=>parseFloat(n.style.left)<0&&parseFloat(n.style.top)<0));
   const measured=await remote.locator('#surface').boundingBox();assert(Math.abs(measured.width/measured.height-1952/1526)<.001);
   await native.evaluate(()=>window.legacyFrames=false);
@@ -166,19 +175,15 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
   await remote.screenshot({path:path.join(output,'tablet-fit-and-map.png')});
   logs.push('2048-square simulator texture cropped to actual EFB bounds; desktop and tablet orientations fit/center without distortion; shifted content preserves native event coordinates');
   logs.push('Mouse and real browser touch drags accepted by native Leaflet-style handler; touch cancel releases drag; map control tap fires once; CSS dropdown chevron has no font glyph dependency');
-  await screen.locator('#service').evaluate(n=>n.contentWindow.__preserveTest='keep');await screen.locator('#reconnect').click();await wait(500);assert.equal(await screen.locator('#service').evaluate(n=>n.contentWindow.__preserveTest),'keep');logs.push('Full resync preserves the local BATC iframe and its connection');
+  await screen.locator('#service').evaluate(n=>n.contentWindow.__preserveTest='keep');await resync();await wait(500);assert.equal(await screen.locator('#service').evaluate(n=>n.contentWindow.__preserveTest),'keep');logs.push('Full resync preserves the local BATC iframe and its connection');
   await require('./touch-controls.cjs')({native,remote,screen,tablet,output,until,wait,logs});
-  const cookie=(await remote.context().cookies()).find(c=>c.name==='efb-pair');assert(cookie.httpOnly);assert.notEqual(cookie.value,key);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/session`,{headers:{Cookie:`efb-pair=${key}`}})).status,401);
-  const headers={Cookie:`efb-pair=${cookie.value}`,Origin:`http://127.0.0.1:${port}`};
+  const headers={Origin:`http://127.0.0.1:${port}`};
   for(const url of ['/navigraph/settings','/navigraph-app.js','/navigraph-app.css'])assert.equal((await fetch(`http://127.0.0.1:${port}${url}`,{headers})).status,404);
   assert.equal((await fetch(`http://127.0.0.1:${port}/navigraph/settings`,{method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:'{}'})).status,404);
   await native.evaluate(()=>{const dock=document.createElement('div');dock.id='remote-app-launchers';document.getElementById('FullScreen').appendChild(dock)});
-  await screen.locator('#remote-app-launchers').waitFor({state:'attached'});await screen.locator('#reconnect').click();await wait(300);
+  await screen.locator('#remote-app-launchers').waitFor({state:'attached'});await resync();await wait(300);
   assert.equal(await screen.locator('#lan-navigraph-launcher').count(),0);assert.equal(await remote.locator('#navigraph-app').count(),0);
   logs.push('Navigraph LAN app and configuration endpoints removed; resync does not restore launcher');
-  assert.equal(await rejected(`ws://127.0.0.1:${port}/ws/client?side=CA`,{headers:{...headers,Cookie:`efb-pair=${key}`}}),403);
-  logs.push('Four-digit PIN with leading zero pairs; PIN cannot be used as a forged session cookie');
   let remoteTileRequests=0,nativeTileRequests=0;
   const tile='https://enroute-bitmap.charts.api-v2.navigraph.com/styles/world.day/1/1/1.png';
   const png=await native.evaluate(async()=>{const c=document.createElement('canvas');c.width=320;c.height=320;const ctx=c.getContext('2d');const p=ctx.createImageData(320,320);for(let i=0;i<p.data.length;i+=4){p.data[i]=Math.random()*255;p.data[i+1]=Math.random()*255;p.data[i+2]=Math.random()*255;p.data[i+3]=255;}ctx.putImageData(p,0,0);return c.toDataURL('image/png').split(',')[1];});
@@ -188,15 +193,23 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
   await native.evaluate(async({png,tile,model})=>{
     const blob=new Blob([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],{type:'image/png'});
     const image=document.createElement('img');image.id='blob-chart';image.width=160;image.src=URL.createObjectURL(blob);document.getElementById('FullScreen').appendChild(image);
-    const tileImage=document.createElement('img');tileImage.id='private-tile';tileImage.width=80;tileImage.src=tile;document.getElementById('FullScreen').appendChild(tileImage);
+    const map=document.createElement('div');
+    map.id='efb_dashboard_map_container';
+    map.innerHTML='<div id="efb_dashboard_map_leaflet_source" class="visible"></div><div class="leaflet-container" style="position:relative;width:550px;height:160px"></div>';
+    const tileImage=document.createElement('img');tileImage.id='private-tile';tileImage.width=80;tileImage.src=tile;
+    map.querySelector('.leaflet-container').appendChild(tileImage);
+    document.getElementById('FullScreen').appendChild(map);
     for(const href of ['/fixture-icons.css',model+'/Assets/fontawesome/css/all.css']){const link=document.createElement('link');link.rel='stylesheet';link.href=href;await new Promise(resolve=>{link.onload=()=>{Object.defineProperty(link.sheet,'cssRules',{get(){throw new Error('Fixture: native CSSOM unavailable')}});resolve()};document.head.appendChild(link)});}
     const icons=document.createElement('div');icons.id='test-icons';icons.innerHTML='<span class="fixture-app-icon"></span><i class="fa-solid fa-minus"></i><i class="fa-solid fa-plane"></i><i class="fa-solid fa-moon"></i><svg><use href="/symbol.svg#plane"></use></svg><img id="coui-icon" src="coui://html_ui'+model+'/Assets/efb_icon.png">';document.getElementById('FullScreen').appendChild(icons);
   },{png,tile,model});
   await until(async()=>await screen.locator('#blob-chart').evaluate(n=>n.src.includes('/resources/')&&n.naturalWidth===320),'Blob chart not transferred');
   await until(async()=>await screen.locator('#private-tile').evaluate(n=>n.src.includes('/resources/')&&n.naturalWidth===320),'Cookie-protected tile not transferred');
+  await until(async()=>await screen.locator('#private-tile').getAttribute('data-efb-lan-tile-display')==='loaded','LAN did not report the decoded map tile');
+  const mapNotice=()=>screen.locator('#efb_dashboard_map_container > .leaflet-container').evaluate(n=>getComputedStyle(n,'::after').content);
+  assert.equal(await mapNotice(),'none','A decoded tile must dismiss the map notice');
   const imagePath=await screen.locator('#blob-chart').getAttribute('src');
   assert.deepEqual(Buffer.from(await (await fetch(`http://127.0.0.1:${port}${imagePath}`,{headers})).arrayBuffer()),Buffer.from(png,'base64'));
-  assert.equal((await fetch(`http://127.0.0.1:${port}${imagePath}`)).status,401);
+  assert.equal((await fetch(`http://127.0.0.1:${port}${imagePath}`)).status,200);
   assert.equal((await fetch(`http://127.0.0.1:${port}${imagePath.replace('/CA/','/FO/')}`,{headers})).status,404);
   await until(async()=>await screen.locator('#test-icons .fa-plane').evaluate(async n=>{await n.ownerDocument.fonts.load('900 24px "Font Awesome 6 Free"');return getComputedStyle(n,':before').content.includes('\uf072')&&n.ownerDocument.fonts.check('900 24px "Font Awesome 6 Free"')}),'External icon font not loaded');
   assert((await screen.locator('#test-icons .fixture-app-icon').evaluate(n=>getComputedStyle(n).backgroundImage)).includes('/assets/Pages/'));
@@ -234,13 +247,23 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
   logs.push('PMDG switch icon normalizes double-slash coui path and decodes; all four models serve legacy URLs; chart glyph rotates locally and native completion still hides it');
   assert.equal(remoteTileRequests,0);assert(nativeTileRequests>0);
   const badTile=tile.replace('/1/1/1.png','/1/0/0.png');
-  await native.route(badTile,route=>route.fulfill({status:403,body:'Denied',headers:{'Access-Control-Allow-Origin':`http://127.0.0.1:${hostPort}`,'Access-Control-Allow-Credentials':'true'}}));
-  await native.evaluate(url=>{const i=document.createElement('img');i.id='denied-tile';i.src=url;document.getElementById('FullScreen').appendChild(i)},badTile);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/diagnostics`)).status,401);
+  let denyTile=true;
+  await native.route(badTile,route=>{
+    const deny=denyTile&&route.request().resourceType()==='xhr';
+    return route.fulfill({status:deny?403:200,body:deny?'Denied':Buffer.from(png,'base64'),contentType:deny?'text/plain':'image/png',
+      headers:{'Access-Control-Allow-Origin':`http://127.0.0.1:${hostPort}`,'Access-Control-Allow-Credentials':'true'}});
+  });
+  await native.evaluate(url=>{const i=document.getElementById('private-tile');i.src=url;},badTile);
+  await until(async()=>await native.locator('#private-tile').evaluate(n=>n.complete&&n.naturalWidth===320),'Native tile did not load');
   await until(async()=>{const d=await(await fetch(`http://127.0.0.1:${port}/diagnostics`,{headers})).json();return d.CA?.failures.some(f=>f.kind==='navigraph-tile'&&f.reason==='http'&&f.status===403)},'Native resource failure was not reported');
-  logs.push('Binary MIME PNG recognized from bytes; native HTTP 403 reported via paired-only diagnostics');
-  await native.locator('#denied-tile').evaluate(n=>n.remove());
-  logs.push('Multi-chunk Blob charts and native-cookie tiles transferred byte-for-byte without iPad credentials; image endpoints require pairing and isolate CA/FO');
+  await until(async()=> (await mapNotice()).includes('tiles unavailable'),'Failed tile must show a LAN notice even when the native image loads');
+  denyTile=false;
+  await resync();
+  await until(async()=>await screen.locator('#private-tile').getAttribute('data-efb-lan-tile-display')==='loaded','Re-sync did not retry the failed tile');
+  assert.equal(await mapNotice(),'none');
+  assert.equal(remoteTileRequests,0);
+  logs.push('Binary MIME PNG recognized from bytes; native HTTP 403 reported in LAN diagnostics');
+  logs.push('Multi-chunk Blob charts and native-cookie tiles transferred byte-for-byte to the LAN client');
   logs.push('Unreadable native CSSOM restored through stylesheet links: home image and Font Awesome plane/minus/moon; SVG fragments preserved');
   const tileFetches=nativeTileRequests;
   await native.evaluate(()=>window.__lastNativeSocket.close());
@@ -248,6 +271,8 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
   await until(async()=>{const r=await fetch(`http://127.0.0.1:${port}${imagePath}`,{headers});return r.ok&&Buffer.from(await r.arrayBuffer()).equals(Buffer.from(png,'base64'));},'Cached image not re-uploaded after reconnect');
   await until(async()=>await screen.locator('#blob-chart').evaluate(n=>n.src.includes('/resources/')&&n.naturalWidth===320),'Chart not restored after reconnect');
   assert.equal(nativeTileRequests,tileFetches);logs.push('Host reconnect re-uploads cached images without re-fetching Navigraph or replaying actions');
+  await native.locator('#efb_dashboard_map_container').evaluate(n=>n.remove());
+  await screen.locator('#efb_dashboard_map_container').waitFor({state:'detached'});
   await new Promise((resolve,reject)=>{const s=new WebSocket(`ws://127.0.0.1:${port}/ws/client?side=CA`,{headers});s.on('error',reject);s.on('message',async b=>{const m=JSON.parse(b);if(m.type!=='frame')return;const button=m.nodes.find(n=>n.attrs?.id==='calculate');s.send(JSON.stringify({type:'action',epoch:m.epoch,id:button.id,event:'click',createdAt:Date.now()-10000}));s.send(JSON.stringify({type:'action',epoch:'old-epoch',id:button.id,event:'click',createdAt:Date.now()}));await wait(300);s.close();resolve();});});
   assert.equal(await native.evaluate(()=>calls.length),1);logs.push('Expired and previous-session commands discarded');
   for(const service of ['gsx','batc']) await new Promise((resolve,reject)=>{const s=new WebSocket(`ws://127.0.0.1:${port}/services/${service}`,{headers});s.on('open',()=>s.send(JSON.stringify({type:'test',service})));s.on('message',b=>{assert.equal(JSON.parse(b).service,service);s.close();resolve();});s.on('error',reject);});logs.push('GSX and BATC WebSocket proxy round trips');
@@ -256,28 +281,23 @@ function fixture() { return `<!doctype html><html><head><meta charset="utf-8"><s
   assert((await (await fetch(prefix.replace('pmdg-777-300ER/','shared/')+'beyondatc_toolbar/beyondatc_toolbar.js',{headers})).text()).includes("location.host + '/services/batc'"));
   assert.equal((await fetch(`http://127.0.0.1:${port}/assets/Pages/VCockpit/Instruments/PMDGTablet/lan-bridge/lan-bridge-config.js`,{headers})).status,404);
   assert.equal(await rejected(`ws://127.0.0.1:${port}/ws/client?side=CA`,{headers:{...headers,Origin:'https://evil.invalid'}}),403);logs.push('Proxy URL rewriting, host config protection and Origin validation');
-  await screen.locator('#side .lan-side-track').tap();await until(async()=>await remote.locator('#offline').isVisible(),'Offline FO not blocked');
+  await openDrawer();await remote.locator('#side .lan-side-track').tap();await until(async()=>await remote.locator('#offline').isVisible(),'Offline FO not blocked');
   assert.equal(await remote.locator('#lan-aircraft').textContent(),'Last used: 777-300ER');assert(!/[\u3400-\u9fff]/.test(await remote.locator('#status').textContent()));
   assert.equal(await remote.locator('#side').getAttribute('aria-checked'),'true');
   assert.equal(await remote.locator('.lan-side-fo').evaluate(n=>getComputedStyle(n).fontWeight),'700');
   assert.notEqual(await remote.locator('.lan-side-thumb').evaluate(n=>getComputedStyle(n).transform),'none');
-  await remote.locator('#side .lan-side-fo').tap();await screen.locator('#result').waitFor();assert.equal(await screen.locator('#result').textContent(),'V1 268 25L');logs.push('CA/FO isolation and full-state resynchronization');
-  assert.equal(await screen.locator('#lan-aircraft').textContent(),'777-300ER');
-  await remote.reload();await screen.locator('#calculate').waitFor();assert.equal(await screen.locator('#result').textContent(),'V1 268 25L');logs.push('Cookie pairing and reload restore existing state');
+  await remote.locator('#side .lan-side-fo').tap();await remote.keyboard.press('Escape');await remote.locator('#lan-controls').waitFor({state:'hidden'});await screen.locator('#result').waitFor();assert.equal(await screen.locator('#result').textContent(),'V1 268 25L');logs.push('CA/FO isolation and full-state resynchronization');
+  assert.equal(await remote.locator('#lan-aircraft').textContent(),'777-300ER');
+  await remote.reload();await screen.locator('#calculate').waitFor();assert.equal(await screen.locator('#result').textContent(),'V1 268 25L');logs.push('Direct LAN connection and reload restore existing state');
   await require('./autocruise-popup.cjs')({native,remote,screen,tablet,output,until,logs});
   await require('./jetways-integration.cjs')({native,remote,screen,tablet,output,until,wait,logs});
   await native.close();await until(async()=>await remote.locator('#offline').isVisible(),'Native disconnect not visible');
   assert.equal(await remote.locator('#lan-aircraft').textContent(),'Last used: 777-300ER');assert(!/[\u3400-\u9fff]/.test(await remote.locator('#offline').innerText()));
   assert.equal((await fetch(`http://127.0.0.1:${port}${imagePath}`,{headers})).status,404);logs.push('Native image cache disappears when host disconnects');
-  const next=await browser.newPage({viewport:{width:1280,height:900}});await next.addInitScript(()=>window.getAircraftType=()=> '737-800');await next.goto(`http://127.0.0.1:${hostPort}/`);await until(async()=>await screen.locator('#result').textContent()==='--','New host session not restored');await until(async()=>await screen.locator('#lan-aircraft').textContent()==='737-800','New live aircraft retained the stale Last used label');assert.equal(await next.evaluate(()=>calls.length),0);logs.push('Native session replacement restores state without replaying previous commands; waiting screen is English with Last used aircraft and updates to the newly loaded live model');
+  const next=await browser.newPage({viewport:{width:1280,height:900}});await next.addInitScript(()=>window.getAircraftType=()=> '737-800');await next.goto(`http://127.0.0.1:${hostPort}/`);await until(async()=>await screen.locator('#result').textContent()==='--','New host session not restored');await until(async()=>await remote.locator('#lan-aircraft').textContent()==='737-800','New live aircraft retained the stale Last used label');assert.equal(await next.evaluate(()=>calls.length),0);logs.push('Native session replacement restores state without replaying previous commands; waiting screen is English with Last used aircraft and updates to the newly loaded live model');
   await remote.screenshot({path:path.join(output,'remote-fixture.png')});
   await remote.close();await wait(1000);const count=await next.evaluate(()=>framesSent);await wait(1000);assert.equal(await next.evaluate(()=>framesSent),count);logs.push('No DOM updates transmitted when no clients subscribe');
   assert.deepEqual(errors,[]);logs.push('No browser JavaScript errors');
-  // Long gesture regressions can outlast the first fixed limiter window.
-  // Exercise the limiter in one fresh burst instead of counting the first login.
-  let limited=false;for(let i=0;i<6;i++){const status=(await fetch(`http://127.0.0.1:${port}/pair`,{method:'POST',headers:{Origin:`http://127.0.0.1:${port}`,'Content-Type':'application/json'},body:JSON.stringify({key:'9999'})})).status;if(status===429){limited=true;break;}assert.equal(status,401);}assert(limited);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/pair`,{method:'POST',headers:{Origin:`http://127.0.0.1:${port}`,'Content-Type':'application/json'},body:JSON.stringify({key})})).status,429);
-  assert.equal((await fetch(`http://127.0.0.1:${port}/session`,{headers})).status,200);logs.push('Pairing attempts rate limited; existing authenticated session still works');
   fs.writeFileSync(path.join(output,'integration.json'),JSON.stringify({passed:true,checks:logs,date:new Date().toISOString()},null,2));console.log(logs.join('\n'));
  } finally { await browser?.close();proc?.kill();server?.close();for(const s of sockets){for(const c of s.clients)c.terminate();s.close();} }
 })().catch(e=>{console.error(e);process.exitCode=1;});

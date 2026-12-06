@@ -1,5 +1,26 @@
 [
-  {"Zh":"制作组","En":"Developer"},
+  {"Zh":"无法确认该文件夹属于 lEFB，已保留原文件：","En":"Could not verify that this folder belongs to lEFB. Files left in place: "},
+  {"Zh":"已检测到官方 SimBrief EFB 应用。请在该应用中登录后使用 Dispatch。","En":"Official SimBrief EFB app detected. Sign in there to use Dispatch."},
+  {"Zh":"未检测到官方 SimBrief EFB 应用。Dispatch 会显示安装说明，其他功能不受影响。","En":"Official SimBrief EFB app not detected. Open Dispatch for setup instructions. Other features are unaffected."},
+  {"Zh":"无法确认官方 SimBrief EFB 应用的安装状态。Dispatch 将在打开时检查登录状态。","En":"Could not verify the SimBrief EFB installation. Dispatch will check the shared login when opened."},
+  {"Zh":"未识别到可自动加载的 A380 平板入口。请使用 Coherent GT Debugger 手动挂接。","En":"No compatible A380 tablet entry was found for automatic loading. Attach the tablet manually with Coherent GT Debugger."},
+  {"Zh":"未找到兼容的本机平板。请检查 Community 目录及飞机安装。","En":"No compatible tablet was found. Check the Community folder and aircraft installation."},
+  {"Zh":"无法读取原版平板文件：{0}","En":"Could not read the original tablet file: {0}"},
+  {"Zh":"无法识别原版平板入口：{0}","En":"Unrecognized native tablet entry: {0}"},
+  {"Zh":"已关联本机平板：{0}","En":"Linked installed tablet: {0}"},
+  {"Zh":"未找到可读取的 PMDG 737 或 777 原版平板。请检查 Community 目录及飞机安装。","En":"No readable PMDG 737 or 777 tablet was found. Check the Community folder and aircraft installation."},
+  {
+    "Zh": "本地缓存暂未清理：",
+    "En": "Could not clear local cached data yet: "
+  },
+  {
+    "Zh": "旧版安装器暂未清理：",
+    "En": "Could not remove an old installer yet: "
+  },
+  {
+    "Zh": "制作组",
+    "En": "Developer"
+  },
   {
     "Zh": "可选；用于 Dispatch 随机真实航班",
     "En": "Optional; real flight selection in Dispatch"
@@ -29,8 +50,8 @@
     "En": "Installed airports"
   },
   {
-    "Zh": "EFB v2 · 安装与管理",
-    "En": "EFB v2 · Setup"
+    "Zh": "lEFB · 安装与管理",
+    "En": "lEFB · Setup"
   },
   {
     "Zh": "MSFS 配置目录",
@@ -53,12 +74,12 @@
     "En": "The LAN service will start automatically the next time you launch MSFS 2024."
   },
   {
-    "Zh": "将移除 pmdg-tablet-v2 和 LAN 服务及其自动启动项，不恢复旧版本。是否继续？",
-    "En": "Remove pmdg-tablet-v2, the LAN service and its autostart entry? Previous versions will not be restored."
+    "Zh": "将移除 zzz-lEFB 和 LAN 服务及其自动启动项，不恢复旧版本。是否继续？",
+    "En": "Remove zzz-lEFB, the LAN service and its autostart entry? Previous versions will not be restored."
   },
   {
-    "Zh": "卸载 EFB v2",
-    "En": "Uninstall EFB v2"
+    "Zh": "卸载 lEFB",
+    "En": "Uninstall lEFB"
   },
   {
     "Zh": "机场列表已刷新：已选 {0} / {1} 个机场。",
@@ -87,10 +108,6 @@
   {
     "Zh": "本机：",
     "En": "This PC: "
-  },
-  {
-    "Zh": "配对码：",
-    "En": "Pairing code: "
   },
   {
     "Zh": "LAN 服务随 MSFS 2024 自动启动。",
@@ -277,8 +294,8 @@
     "En": "The Windows shortcut component is unavailable."
   },
   {
-    "Zh": "安装包不完整。请解压整个 ZIP，并从解压目录运行 EfbV2Setup.exe。",
-    "En": "The release is incomplete. Extract the entire ZIP and run EfbV2Setup.exe from that folder."
+    "Zh": "安装包不完整。请解压整个 ZIP，并从解压目录运行 lEFBSetup.exe。",
+    "En": "The release is incomplete. Extract the entire ZIP and run lEFBSetup.exe from that folder."
   },
   {
     "Zh": "AirLabs API key 格式不正确，请检查是否包含空格。",
@@ -317,8 +334,8 @@
     "En": "Found {0} airports; {1} selected. {2} airport packages have no identified ICAO. Use Installed airports to exclude unwanted entries."
   },
   {
-    "Zh": "安装 EFB v2…",
-    "En": "Installing EFB v2…"
+    "Zh": "安装 lEFB…",
+    "En": "Installing lEFB…"
   },
   {
     "Zh": "安装 LAN 服务及配置…",
@@ -361,12 +378,12 @@
     "En": "Files were installed, but the service did not start: "
   },
   {
-    "Zh": "EFB + LAN 安装完成。",
-    "En": "EFB + LAN installation completed."
+    "Zh": "lEFB 安装完成。LAN 服务已安装。",
+    "En": "lEFB installation completed with the LAN service."
   },
   {
-    "Zh": "EFB v2 安装完成。未启用 LAN 服务，也未注册自动启动。",
-    "En": "EFB v2 installation completed without LAN or automatic startup."
+    "Zh": "lEFB 安装完成。未启用 LAN 服务，也未注册自动启动。",
+    "En": "lEFB installation completed without LAN or automatic startup."
   },
   {
     "Zh": "尚未安装。",
@@ -385,8 +402,8 @@
     "En": "No installation record was found."
   },
   {
-    "Zh": "移除 EFB v2 和 LAN 服务…",
-    "En": "Removing EFB v2 and the LAN service…"
+    "Zh": "移除 lEFB 和 LAN 服务…",
+    "En": "Removing lEFB and the LAN service…"
   },
   {
     "Zh": "卸载完成。配置和安装器保留在：",
@@ -397,8 +414,8 @@
     "En": "Setup is already open. Switch to the existing window."
   },
   {
-    "Zh": "EFB v2 安装器",
-    "En": "EFB v2 Setup"
+    "Zh": "lEFB 安装器",
+    "En": "lEFB Setup"
   },
   {
     "Zh": "语言设置未保存：",
@@ -411,5 +428,93 @@
   {
     "Zh": "机场名称不可用",
     "En": "Airport name unavailable"
+  },
+  {
+    "Zh": "登录 Navigraph",
+    "En": "Sign in to Navigraph"
+  },
+  {
+    "Zh": "转入后台",
+    "En": "Use in background"
+  },
+  {
+    "Zh": "打开地图预览",
+    "En": "Open map preview"
+  },
+  {
+    "Zh": "断开 Navigraph",
+    "En": "Disconnect Navigraph"
+  },
+  {
+    "Zh": "在系统默认浏览器中打开官方 Charts 网页，使用您平常的浏览器配置和登录状态。",
+    "En": "Open the official Charts website in your normal default browser, using your existing browser profile and sign-in state."
+  },
+  {
+    "Zh": "Navigraph 尚未配置。登录仅在您点击按钮后打开浏览器。",
+    "En": "Navigraph is not configured. A sign-in browser opens only when you click the button."
+  },
+  {
+    "Zh": "Navigraph 已连接，地图资源可用。",
+    "En": "Navigraph is connected. Map resources are ready."
+  },
+  {
+    "Zh": "请在浏览器中完成 Navigraph 登录。",
+    "En": "Complete Navigraph sign-in in the browser."
+  },
+  {
+    "Zh": "正在启动 Navigraph 浏览器…",
+    "En": "Starting the Navigraph browser…"
+  },
+  {
+    "Zh": "正在通过官方网页刷新 Navigraph 会话…",
+    "En": "Renewing the Navigraph session through the official website…"
+  },
+  {
+    "Zh": "Navigraph 需要重新登录。",
+    "En": "Navigraph requires sign-in again."
+  },
+  {
+    "Zh": "Navigraph 已断开；浏览器登录资料将保留。",
+    "En": "Navigraph is disconnected; the separate browser profile is retained."
+  },
+  {
+    "Zh": "Navigraph 浏览器连接不可用，请点击登录重新打开。",
+    "En": "The Navigraph browser is unavailable. Click Sign in to reconnect."
+  },
+  {
+    "Zh": "地图访问有效期（UTC）：",
+    "En": "Map access expires (UTC): "
+  },
+  {
+    "Zh": "LAN 服务尚未运行。点击登录后将启动服务，再打开官方登录页面。",
+    "En": "LAN service is not running. Click Sign in to start it and open the official sign-in page."
+  },
+  {
+    "Zh": "Navigraph 操作失败。",
+    "En": "Navigraph action failed."
+  },
+  {
+    "Zh": "请先安装 lEFB，再配置 Navigraph。",
+    "En": "Install lEFB before configuring Navigraph."
+  },
+  {
+    "Zh": "请先安装或更新到当前版本，再使用 Navigraph。",
+    "En": "Install or update lEFB to this version before using Navigraph."
+  },
+  {
+    "Zh": "已在日常默认浏览器中打开 Charts；该浏览器的登录状态尚未关联至 Host。",
+    "En": "Charts opened in your normal default browser; its sign-in state is not linked to the host yet."
+  },
+  {
+    "Zh": "在独立窗口中使用 Host 已保存的登录资料；地图会话就绪后窗口自动关闭并转入后台。",
+    "En": "Sign in using the saved Host session in a separate window. It closes automatically when map access is ready and continues in the background."
+  },
+  {
+    "Zh": "正在自动恢复已保存的 Navigraph 会话…",
+    "En": "Restoring the saved Navigraph session automatically…"
+  },
+  {
+    "Zh": "Navigraph 配置已保存；LAN 服务启动后将自动恢复。",
+    "En": "Navigraph configuration is saved. The session will restore when the LAN service starts."
   }
 ]
