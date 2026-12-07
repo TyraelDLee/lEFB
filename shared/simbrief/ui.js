@@ -92,21 +92,31 @@
   var nowButton=button('Now',fields.date.parentNode.firstChild,function(){if(busy||!ready)return;var now=simNow();if(!now){notice('Simulator UTC is unavailable. Wait for the aircraft to load.',true);return;}fields.date.value=now;fields.date._sync();fields.date.dispatchEvent(new Event('change',{bubbles:true}));});nowButton.id='sb-date-now';nowButton.classList.add('sb-now');nowButton.setAttribute('aria-label','Use current simulator UTC');
   field('altn_1_id','Alternate · ICAO',flight).maxLength=4;field('callsign','ATC callsign',flight).maxLength=8;
   function flightAction(name,caption,action){var b=button(caption,fields[name].parentNode.firstChild,action);b.id='sb-'+name+'-'+caption.toLowerCase();b.classList.add('sb-now');return b;}
+  // Only an edited route arms auto-numbering. Blur, reconnect and imported plans must not replace user data.
+  var numberPending=false,editedDestination=false,matchedRoute='',numberWarning='';
+  function resetNumberMatch(){numberPending=false;editedDestination=false;matchedRoute='';numberWarning='';}
+  function pair(){return [fields.airline.value,fields.orig.value,fields.dest.value].map(function(v){return v.trim().toUpperCase();}).join(':');}
+  function routeEdited(event){
+   if(busy||planningBusy||!ready)return;
+   if(event.target===fields.dest)editedDestination=true;
+   if(editedDestination){numberPending=true;matchedRoute='';numberWarning='';}
+   schedulePlanning();
+  }
   var pickNumber=flightAction('fltnum','Pick',function(){
    if(busy||planningBusy||!ready)return;
-   run('Picking a flight number…',async function(){
-    var choice=await airlabs.pickNumber(fields.airline.value,fields.orig.value,fields.dest.value,fields.fltnum.value);
+   resetNumberMatch();run('Picking a flight number…',async function(){
+    var choice=await airlabs.pickNumber(fields.airline.value,fields.orig.value,fields.dest.value,fields.fltnum.value,fields.date.value);
     fields.fltnum.value=choice.number;updateCallsign(true);
     notice(choice.source==='airlabs'?'AirLabs flight number selected · '+fields.airline.value.trim().toUpperCase()+choice.number:'Random flight number selected · '+choice.number+' · '+(choice.reason==='missing-key'?'AirLabs is not configured.':choice.reason==='no-route'?'No matching AirLabs flight number.':'Enter airline, departure and destination to look up real flights.'));
    });
   });pickNumber.setAttribute('aria-label','Pick a flight number');
   var swap=flightAction('orig','Swap',function(){
-   if(busy||planningBusy||!ready)return;var origin=fields.orig.value;fields.orig.value=fields.dest.value.trim().toUpperCase();fields.dest.value=origin.trim().toUpperCase();saveDraft();schedulePlanning();
+   if(busy||planningBusy||!ready)return;resetNumberMatch();var origin=fields.orig.value;fields.orig.value=fields.dest.value.trim().toUpperCase();fields.dest.value=origin.trim().toUpperCase();saveDraft();schedulePlanning();
   });swap.setAttribute('aria-label','Swap departure and destination');
   var pickDestination=flightAction('dest','Pick',function(){
    if(busy||planningBusy||!ready)return;
-   run('Picking an AirLabs flight…',async function(){
-    var choice=await airlabs.pick(fields.airline.value,fields.orig.value,fields.dest.value.trim().toUpperCase(),preferInstalled);
+   resetNumberMatch();run('Picking an AirLabs flight…',async function(){
+    var choice=await airlabs.pick(fields.airline.value,fields.orig.value,fields.dest.value.trim().toUpperCase(),preferInstalled,fields.date.value);
     fields.dest.value=choice.destination;fields.fltnum.value=choice.number;updateCallsign(true);notice('AirLabs flight selected · '+choice.airline+choice.number+' · '+choice.origin+' → '+choice.destination);
    });
   });pickDestination.setAttribute('aria-label','Pick a destination and real flight number');
@@ -120,7 +130,14 @@
    fields.callsign.value=value;autoCallsign=value;saveDraft();
   }
   ['airline','fltnum'].forEach(function(k){fields[k].addEventListener('input',function(){updateCallsign(true);});fields[k].addEventListener('change',function(){updateCallsign(true);});});
-  ['orig','dest','date'].forEach(function(k){fields[k].addEventListener('input',schedulePlanning);fields[k].addEventListener('change',schedulePlanning);});
+  fields.fltnum.addEventListener('input',resetNumberMatch);
+  ['airline','orig','dest'].forEach(function(k){
+   var last;
+   function edit(e){if(e.type==='change'&&last===this.value)return;last=this.value;routeEdited(e);}
+   fields[k].addEventListener('input',edit);fields[k].addEventListener('change',edit);
+  });
+  function departureEdited(){if(matchedRoute===pair())numberPending=true;schedulePlanning();}
+  fields.date.addEventListener('input',departureEdited);fields.date.addEventListener('change',departureEdited);
   fields.altn_1_id.addEventListener('input',function(){invalidatePlanning();alternateKey='';autoAlternate='';alternateStatus.textContent=this.value?'Manual alternate.':'Automatic after departure, destination and airframe are selected.';schedulePlanning();});
   var aircraft=section('Aircraft');
   field('icao','Aircraft type',aircraft,'select',[],null,true);field('type','Airframe',aircraft,'select',[],null,true);
@@ -254,9 +271,33 @@
   }
   function searchRoutes(p,date,force){var query=C.routeSearchQuery(p,date);return planningRead('search',JSON.stringify(query),function(){return client.call('GET','/routes/search',query,{timeout:60000});},force);}
   var retryAlternate=button('Auto',fields.altn_1_id.parentNode.firstChild,function(){if(busy||!ready)return;fields.altn_1_id.value='';autoAlternate='';alternateKey='';schedulePlanning();saveDraft();});retryAlternate.id='sb-alternate-auto';retryAlternate.classList.add('sb-now');retryAlternate.setAttribute('aria-label','Find alternate automatically');
-  function schedulePlanning(){
+  function setPlanningBusy(value){
+   planningBusy=value;page.classList.toggle('sb-planning-busy',value);page.setAttribute('aria-busy',String(value));lock(false,true);
+  }
+  async function matchFlight(version,route,planned){
+   planningTimer=null;
+   if(version!==planningVersion||!numberPending||pair()!==route||busy||!active)return;
+   setPlanningBusy(true);notice('Matching flight number…');
+   try{
+    var parts=route.split(':'),choice=await airlabs.pickNumber(parts[0],parts[1],parts[2],'',planned);
+    if(version!==planningVersion||!numberPending||pair()!==route||fields.date.value!==planned)return;
+    numberPending=false;numberWarning='';matchedRoute=choice.timed?route:'';
+    fields.fltnum.value=choice.number;updateCallsign();
+    notice(choice.source==='airlabs'?'AirLabs flight selected · '+parts[0]+choice.number:'Random flight number selected · '+choice.number);
+   }catch(e){
+    if(version!==planningVersion||!numberPending||pair()!==route)return;
+    numberPending=false;matchedRoute='';numberWarning='Flight number not matched. '+e.message;notice(numberWarning,true);
+   }finally{
+    setPlanningBusy(false);if(active&&ready&&!busy)schedulePlanning(true);
+   }
+  }
+  function schedulePlanning(immediate){
    if(planningBusy)return;invalidatePlanning();if(!active||activeTab!=='edit'||!ready||busy)return;
    var frame=selected(),orig=fields.orig.value.trim().toUpperCase(),dest=fields.dest.value.trim().toUpperCase(),date=fields.date.value;
+   if(numberPending&&/^[A-Z]{3}:[A-Z]{4}:[A-Z]{4}$/.test(pair())&&orig!==dest){
+    var pendingVersion=planningVersion,pendingPair=pair();
+    planningTimer=setTimeout(function(){matchFlight(pendingVersion,pendingPair,date);},500);return;
+   }
    if(!frame||!/^[A-Z]{4}$/.test(orig)||!/^[A-Z]{4}$/.test(dest)||orig===dest){
     if(autoAlternate&&fields.altn_1_id.value===autoAlternate)fields.altn_1_id.value='';autoAlternate='';alternateKey='';
     if(autoRoute&&fields.route.value===autoRoute)fields.route.value='';autoRoute='';routeKey='';suggestionKey='';
@@ -274,7 +315,7 @@
    function current(){return version===planningVersion&&active&&activeTab==='edit'&&ready&&!busy;}
    function settled(task){return task.then(function(value){return {value:value};},function(error){return {error:error};});}
    async function lookup(){
-    planningTimer=null;if(!current())return;planningBusy=true;page.classList.add('sb-planning-busy');page.setAttribute('aria-busy','true');lock(false,true);
+    planningTimer=null;if(!current())return;setPlanningBusy(true);
     try{notice('Finding route, suggestions and alternate…');
     var search=needAlternate||needSuggestions||needRoute?settled(searchRoutes(p,date)):Promise.resolve({});
     // Route Finder needs the search estimates, just as the official form does.
@@ -290,7 +331,7 @@
      }catch(e){return {error:e};}
     })();
     var results=await Promise.all([search,generated,alternate]);if(!current())return;
-    var warnings=[],completed=[],r=results[1],a=results[2];
+    var warnings=numberWarning?[numberWarning]:[],completed=[],r=results[1],a=results[2];
     if(needRoute){
      if(r.error)warnings.push('Find route unavailable. '+r.error.message);
      else if(fields.route.value===routeBefore){autoRoute=r.value;fields.route.value=autoRoute;routeKey=flightKey;completed.push('Route filled');}
@@ -306,9 +347,9 @@
      else try{routeView.accept(results[0].value);suggestionKey=JSON.stringify(query);completed.push('Suggested routes loaded');}catch(e){warnings.push('Suggested routes unavailable. '+e.message);}
     }
     notice(warnings.length?warnings.join(' '):completed.join(' · ')||'Flight data is up to date.',!!warnings.length);
-    }finally{var resume=version!==planningVersion&&active&&ready&&!busy;planningBusy=false;page.classList.remove('sb-planning-busy');page.setAttribute('aria-busy','false');lock(false,true);if(resume)schedulePlanning();}
+    }finally{var resume=version!==planningVersion&&active&&ready&&!busy;setPlanningBusy(false);if(resume)schedulePlanning();}
    }
-   planningTimer=setTimeout(lookup,700);
+   planningTimer=setTimeout(lookup,immediate===true?0:700);
   }
   function notice(message,error){status.textContent=message;status.classList.toggle('sb-error',!!error);}
   function navigate(name){if(routeView)routeView.invalidate();closeCalendar();invalidatePlanning();toolbox.scrollTop=0;if(tools)tools.hide();activeTab=name;workspace.style.display=name==='edit'?'flex':'none';briefing.style.display=name==='view'?'block':'none';toolbox.style.display=name!=='edit'&&name!=='view'?'block':'none';generate.style.display=name==='edit'?'block':'none';Object.keys(navButtons).forEach(function(k){navButtons[k].setAttribute('aria-pressed',String(k===name));});if(tools&&name!=='edit'&&name!=='view')tools.show(name);if(name==='edit')schedulePlanning();}
@@ -373,13 +414,13 @@
   }
   function scalarOptions(data){var result={};Object.keys(data).forEach(function(k){if(/^[a-z][a-z0-9_]*$/i.test(k)&&['__proto__','constructor','prototype'].indexOf(k)<0&&!/token|secret|password/i.test(k)&&['string','number','boolean'].indexOf(typeof data[k])>=0)result[k]=String(data[k]);});return result;}
   function formValues(){var d={};Object.keys(fields).forEach(function(k){d[k]=fields[k].value;});return d;}
-  function resetForm(){invalidatePlanning();planningReads={};autoRoute='';routeKey='';suggestionKey='';alternateKey='';autoAlternate='';autoCallsign='';additionalOptions={};fields.type.value='';fields.type._sync();Object.keys(fields).forEach(function(k){if(k==='icao'||k==='type')return;var n=fields[k];n.value=n._initial||'';if(n._sync)n._sync();});fields.date.value=simNow();units=fields.pounds.value;convertUnits(units);pickFrame();updateCallsign();saveDraft();navigate('edit');notice('New flight form ready. Select a saved airframe to generate.');}
+  function resetForm(){resetNumberMatch();invalidatePlanning();planningReads={};autoRoute='';routeKey='';suggestionKey='';alternateKey='';autoAlternate='';autoCallsign='';additionalOptions={};fields.type.value='';fields.type._sync();Object.keys(fields).forEach(function(k){if(k==='icao'||k==='type')return;var n=fields[k];n.value=n._initial||'';if(n._sync)n._sync();});fields.date.value=simNow();units=fields.pounds.value;convertUnits(units);pickFrame();updateCallsign();saveDraft();navigate('edit');notice('New flight form ready. Select a saved airframe to generate.');}
   function inputDate(raw){
    if(!raw)return simNow();var v=String(raw).trim(),m=v.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);if(m){v=m[1]+' '+m[2];C.utcDate(v);return v;}
    m=v.match(/^(\d{1,2})\s*([A-Za-z]{3})\s*(\d{2}|\d{4})\s*(?:-\s*)?(\d{1,2}):(\d{2})(?:Z| UTC)?$/i);if(!m)throw new Error('Unrecognized departure date in this flight. The working form was kept.');
    var month=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[2].toLowerCase())+1,year=+m[3]+(m[3].length===2?2000:0);v=year+'-'+('0'+month).slice(-2)+'-'+('0'+m[1]).slice(-2)+' '+('0'+m[4]).slice(-2)+':'+m[5];C.utcDate(v);return v;
   }
-  function applyForm(data){invalidatePlanning();planningReads={};autoRoute='';routeKey='';suggestionKey='';autoAlternate='';alternateKey='';autoCallsign='';var restoredDate=inputDate(data.date);
+  function applyForm(data){resetNumberMatch();invalidatePlanning();planningReads={};autoRoute='';routeKey='';suggestionKey='';autoAlternate='';alternateKey='';autoCallsign='';var restoredDate=inputDate(data.date);
    var frame=null;groups.forEach(function(g){g.frames.forEach(function(f){if(f.personal&&f.id===String(data.type))frame=f;});});
    if(!frame)throw new Error('This flight uses an airframe that is not in your saved fleet. Add it in Fleet first; the working form was kept.');
    additionalOptions=scalarOptions(data);
@@ -389,7 +430,7 @@
   }
   async function refreshCatalog(){var current=fields.type.value,all=await Promise.all([client.call('GET','/airframes'),client.call('GET','/airframes/user')]);groups=C.catalog(all[0],all[1]);options(fields.icao,groups.map(function(g){return {value:g.id,label:g.icao+' · '+g.name};}),fields.icao.value);pickAircraft(current);}
   var toolbox=el('section','sb-toolbox sb-scroll',null,page);page.insertBefore(toolbox,workspace);toolbox.style.display='none';
-  tools=new root.PMDGSimBriefTools({container:toolbox,page:page,el:el,button:button,client:client,run:run,notice:notice,plain:plainOFP,picker:openPicker,ready:function(){return ready;},loginReason:function(){return loginReason;},groups:function(){return groups;},selected:selected,form:formValues,payload:readPayload,applyForm:applyForm,showPlan:showPlan,navigate:navigate,load:load,refreshCatalog:refreshCatalog,useFrame:function(f){fields.icao.value=f.group;fields.icao._sync();additionalOptions={};pickAircraft(f.id);},setRoute:function(o,d,r){fields.orig.value=o;fields.dest.value=d;fields.route.value=r;schedulePlanning();saveDraft();}});
+  tools=new root.PMDGSimBriefTools({container:toolbox,page:page,el:el,button:button,client:client,run:run,notice:notice,plain:plainOFP,picker:openPicker,ready:function(){return ready;},loginReason:function(){return loginReason;},groups:function(){return groups;},selected:selected,form:formValues,payload:readPayload,applyForm:applyForm,showPlan:showPlan,navigate:navigate,load:load,refreshCatalog:refreshCatalog,useFrame:function(f){fields.icao.value=f.group;fields.icao._sync();additionalOptions={};pickAircraft(f.id);},setRoute:function(o,d,r){resetNumberMatch();fields.orig.value=o;fields.dest.value=d;fields.route.value=r;schedulePlanning();saveDraft();}});
   routeView=new root.PMDGSimBriefRoutes({container:routeContainer,client:client,el:el,button:button,run:run,notice:notice,payload:readPayload,values:formValues,date:function(){return fields.date.value;},searchData:function(p,date){return searchRoutes(p,date,true);},searched:function(p,date){suggestionKey=JSON.stringify(C.routeSearchQuery(p,date));},setRoute:function(v){autoRoute='';routeKey='';fields.route.value=v;saveDraft();}});Object.keys(fields).forEach(function(k){fields[k].addEventListener('input',function(){routeView.invalidate();});fields[k].addEventListener('change',function(){routeView.invalidate();});});
   function value(v){return v==null||v===''?'—':String(v);}
   function showPlan(data){

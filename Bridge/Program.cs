@@ -77,7 +77,7 @@ async Task Run() {
  }
  async Task Notify(string side,object obj) { foreach(var p in clients.Values.Where(p=>p.Side==side))await Send(p,obj); }
  async Task MapSubscribers(string side) {if(hosts.TryGetValue(side,out var h))await Send(h,new{type="map-subscribers",count=clients.Values.Count(p=>p.Side==side&&p.MapInterested)});}
- app.MapGet("/health",()=>Results.Json(new {service="EFB v2 LAN",version="1.0.0",hosts=hosts.Keys}));
+ app.MapGet("/health",()=>Results.Json(new {service="EFB v2 LAN",version=typeof(Program).Assembly.GetName().Version!.ToString(3),hosts=hosts.Keys}));
  var diagram = new AirportDiagram();
  app.MapGet("/airport-map/{level:int}/{x:int}/{y:int}.svg", diagram.Get);
  NavigraphEndpoints.Map(app,navigraph,navigraphProxy,root);

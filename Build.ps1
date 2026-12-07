@@ -1,4 +1,4 @@
-param([string]$PackagePath, [switch]$SkipPublish, [switch]$ReusePackage, [string]$BundleName='lEFB-1.0', [switch]$AuthProbe)
+param([string]$PackagePath, [switch]$SkipPublish, [switch]$ReusePackage, [string]$BundleName='lEFB-1.1', [switch]$AuthProbe)
 $ErrorActionPreference='Stop'
 $base=$PSScriptRoot
 if ($BundleName -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$' -or $BundleName.EndsWith('.')) { throw 'BundleName must be a simple directory name' }

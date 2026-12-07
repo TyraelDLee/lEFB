@@ -92,14 +92,40 @@
   function key(){
    if(!settings)settings=read('/Pages/VCockpit/Instruments/PMDGTablet/shared/simbrief/airlabs-settings.json').then(function(data){var k=String(data.ApiKey||'').trim();if(!k)settings=null;return k;}).catch(function(e){settings=null;throw e;});return settings;
   }
+  function utcMinutes(time){
+   var m=/(?:^|[T ])([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?Z?$/.exec(String(time||'').trim());
+   return m?Number(m[1])*60+Number(m[2]):null;
+  }
   function clean(rows,airline,origin){
-   if(!Array.isArray(rows))throw new Error('AirLabs returned no route list.');var seen={};return rows.map(function(r){return {airline:String(r.airline_icao||'').toUpperCase(),origin:String(r.dep_icao||'').toUpperCase(),destination:String(r.arr_icao||'').toUpperCase(),number:String(r.flight_number||'')};}).filter(function(r){var id=r.destination+':'+r.number;if(r.airline!==airline||r.origin!==origin||!/^[A-Z]{4}$/.test(r.destination)||r.destination===origin||!/^\d{1,5}$/.test(r.number)||seen[id])return false;seen[id]=true;return true;});
+   if(!Array.isArray(rows))throw new Error('AirLabs returned no route list.');
+   var seen={};
+   return rows.map(function(r){
+    return {airline:String(r.airline_icao||'').toUpperCase(),origin:String(r.dep_icao||'').toUpperCase(),
+     destination:String(r.arr_icao||'').toUpperCase(),number:String(r.flight_number||''),utc:utcMinutes(r.dep_time_utc)};
+   }).filter(function(r){
+    var id=r.destination+':'+r.number+':'+r.utc;
+    if(r.airline!==airline||r.origin!==origin||!/^[A-Z]{4}$/.test(r.destination)||r.destination===origin||!/^\d{1,5}$/.test(r.number)||seen[id])return false;
+    seen[id]=true;return true;
+   });
+  }
+  // AirLabs routes supply recurring UTC clock times, not dated flight instances.
+  function chooseFlight(rows,planned,previous){
+   var target=utcMinutes(planned),best=Infinity,candidates=[],seen={};
+   if(previous&&rows.some(function(r){return r.number!==previous;}))rows=rows.filter(function(r){return r.number!==previous;});
+   rows.forEach(function(r){
+    var delta=target!==null&&typeof r.utc==='number'?Math.abs(target-r.utc):Infinity;
+    var distance=isFinite(delta)?Math.min(delta,1440-delta):Infinity;
+    if(distance<best){candidates=[];seen={};best=distance;}
+    if(distance===best&&!seen[r.number]){seen[r.number]=true;candidates.push(r);}
+   });
+   return candidates[Math.floor(Math.random()*candidates.length)];
   }
   async function destinationRows(apiKey,airline,origin,targets){
-   var id=airline+':'+origin+(targets?':installed:'+targets:''),entry=cache[id];
+   var suffix=targets?(targets.indexOf(',')<0?':pair-v2:':':installed:')+targets:'';
+   var id=airline+':'+origin+suffix,entry=cache[id];
    if(entry&&Date.now()-entry.time>=0&&Date.now()-entry.time<6*3600000&&Array.isArray(entry.rows))return entry.rows;
     if(!pending[id])pending[id]=(async function(){
-     var params={api_key:apiKey,airline_icao:airline,dep_icao:origin,limit:50,_fields:'airline_icao,dep_icao,arr_icao,flight_number'};
+     var params={api_key:apiKey,airline_icao:airline,dep_icao:origin,limit:50,_fields:'airline_icao,dep_icao,arr_icao,flight_number,dep_time_utc'};
      if(targets)params.arr_icao=targets;
      var url='https://airlabs.co/api/v9/routes?'+encode(params),data=await read(url,apiKey),result=clean(data.response,airline,origin);
      if(targets){var allowed=targets.split(',');result=result.filter(function(r){return allowed.indexOf(r.destination)>=0;});}
@@ -108,7 +134,7 @@
     })().then(function(result){delete pending[id];return result;},function(error){delete pending[id];throw error;});
     return pending[id];
   }
-  this.pick=async function(airline,origin,previous,preferInstalled){
+  this.pick=async function(airline,origin,previous,preferInstalled,planned){
    airline=String(airline||'').trim().toUpperCase();origin=String(origin||'').trim().toUpperCase();
    if(!/^[A-Z]{3}$/.test(airline)||!/^[A-Z]{4}$/.test(origin))throw new Error('Enter a three-letter airline ICAO and four-letter departure ICAO first.');
    var apiKey=await key();if(!apiKey)throw new Error('Add an AirLabs API key in the installer, then install / update.');
@@ -125,32 +151,19 @@
    }
    if(!rows.length)rows=await destinationRows(apiKey,airline,origin,'');
    if(!rows.length)throw new Error('AirLabs returned no usable ICAO destinations and numeric flight numbers for this airline / departure.');
-   // Retain the previous cache, but deduplicate old entries that differed only by aircraft.
-   var seen={};rows=rows.filter(function(r){var id=r.destination+':'+r.number;if(seen[id])return false;seen[id]=true;return true;});
    var airports=[];rows.forEach(function(r){if(airports.indexOf(r.destination)<0)airports.push(r.destination);});if(airports.length>1&&previous)airports=airports.filter(function(d){return d!==previous;});
-   var destination=airports[Math.floor(Math.random()*airports.length)],flights=rows.filter(function(r){return r.destination===destination;});return Object.assign({},flights[Math.floor(Math.random()*flights.length)],{installed:installed});
+   var destination=airports[Math.floor(Math.random()*airports.length)],flights=rows.filter(function(r){return r.destination===destination;});return Object.assign({},chooseFlight(flights,planned),{installed:installed});
   };
-  this.pickNumber=async function(airline,origin,destination,previous){
+  this.pickNumber=async function(airline,origin,destination,previous,planned){
    function random(reason){var n=String(1+Math.floor(Math.random()*9999));if(n===previous)n=String(+n%9999+1);return {number:n,source:'random',reason:reason};}
    airline=String(airline||'').trim().toUpperCase();origin=String(origin||'').trim().toUpperCase();destination=String(destination||'').trim().toUpperCase();
    if(!/^[A-Z]{3}$/.test(airline)||!/^[A-Z]{4}$/.test(origin)||!/^[A-Z]{4}$/.test(destination)||origin===destination)return random('incomplete-input');
    var apiKey=await key();if(!apiKey)return random('missing-key');
-   // A truncated departure list cannot prove that a particular route is absent.
-   // Cache exact-route reads separately, including confirmed empty responses.
-   var id=airline+':'+origin+':'+destination,entry=cache[id],rows;
-   if(entry&&Date.now()-entry.time>=0&&Date.now()-entry.time<6*3600000&&Array.isArray(entry.rows))rows=entry.rows;
-   else {
-    if(!pending[id])pending[id]=(async function(){
-     var params={api_key:apiKey,airline_icao:airline,dep_icao:origin,arr_icao:destination,limit:50,_fields:'airline_icao,dep_icao,arr_icao,flight_number'};
-     var data=await read('https://airlabs.co/api/v9/routes?'+encode(params),apiKey),result=clean(data.response,airline,origin).filter(function(r){return r.destination===destination;});
-     cache[id]={time:Date.now(),rows:result};var ids=Object.keys(cache).sort(function(a,b){return cache[b].time-cache[a].time;});ids.slice(8).forEach(function(k){delete cache[k];});
-     try{if(root.SetStoredData)root.SetStoredData(store,JSON.stringify(cache));}catch(_){}return result;
-    })().then(function(result){delete pending[id];return result;},function(error){delete pending[id];throw error;});
-    rows=await pending[id];
-   }
-   var numbers=[];rows.forEach(function(r){if(r.destination===destination&&/^\d{1,5}$/.test(r.number)&&numbers.indexOf(r.number)<0)numbers.push(r.number);});
-   if(!numbers.length)return random('no-route');if(numbers.length>1&&previous)numbers=numbers.filter(function(n){return n!==previous;});
-   return {number:numbers[Math.floor(Math.random()*numbers.length)],source:'airlabs'};
+   // Ask for the actual pair even if it was absent from a truncated departure list.
+   var rows=await destinationRows(apiKey,airline,origin,destination);
+   if(!rows.length)return random('no-route');
+   var flight=chooseFlight(rows,planned,previous);
+   return {number:flight.number,source:'airlabs',timed:typeof flight.utc==='number'};
   };
   // One small local read per preferred Pick, never a background poll. The
   // installer can change the enabled projection while this app stays open.

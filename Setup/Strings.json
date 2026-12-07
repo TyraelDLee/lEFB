@@ -1,4 +1,7 @@
 [
+  {"Zh":"断开连接","En":"Disconnect"},
+  {"Zh":"地图预览","En":"Map preview"},
+  {"Zh":"登录","En":"Sign in"},
   {"Zh":"无法确认该文件夹属于 lEFB，已保留原文件：","En":"Could not verify that this folder belongs to lEFB. Files left in place: "},
   {"Zh":"已检测到官方 SimBrief EFB 应用。请在该应用中登录后使用 Dispatch。","En":"Official SimBrief EFB app detected. Sign in there to use Dispatch."},
   {"Zh":"未检测到官方 SimBrief EFB 应用。Dispatch 会显示安装说明，其他功能不受影响。","En":"Official SimBrief EFB app not detected. Open Dispatch for setup instructions. Other features are unaffected."},
@@ -106,6 +109,10 @@
     "En": "Existing installation loaded."
   },
   {
+    "Zh": "在局域网内的其他设备上访问 EFB：",
+    "En": "Access the EFB from another device on your LAN: "
+  },
+  {
     "Zh": "本机：",
     "En": "This PC: "
   },
@@ -174,8 +181,8 @@
     "En": "Airport list not loaded"
   },
   {
-    "Zh": "仅用于 Dispatch 优先从所选机场随机选择目的地，不影响模拟器中的机场启用状态。",
-    "En": "Only affects Dispatch's preferred destinations; does not enable or disable scenery in MSFS."
+    "Zh": "仅影响 Dispatch 随机目的地，不改变模拟器机场设置。",
+    "En": "Dispatch picks only. MSFS scenery is unchanged."
   },
   {
     "Zh": "刷新",
@@ -451,7 +458,7 @@
   },
   {
     "Zh": "Navigraph 尚未配置。登录仅在您点击按钮后打开浏览器。",
-    "En": "Navigraph is not configured. A sign-in browser opens only when you click the button."
+    "En": "Navigraph is not configured. Select Sign in to open your browser."
   },
   {
     "Zh": "Navigraph 已连接，地图资源可用。",

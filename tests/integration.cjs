@@ -9,7 +9,7 @@ const load = createRequire(path.join(deps,'placeholder.cjs'));
 const {chromium} = load('playwright');
 const {ws: WebSocket, wsServer: WebSocketServer} = require(path.join(deps,'playwright-core/lib/utilsBundle.js'));
 const base = path.resolve(__dirname,'..');
-const bundle = path.resolve(base,process.env.EFB_TEST_BUNDLE || 'dist/lEFB-1.0');
+const bundle = path.resolve(base,process.env.EFB_TEST_BUNDLE || 'dist/lEFB-1.1');
 const output = path.join(__dirname,'results'); fs.mkdirSync(output,{recursive:true});
 const port = 18385, hostPort = 18386, gsxPort = 18387, batcPort = 18388;
 const hostKey = 'integration-test-host-secret-000000000';
