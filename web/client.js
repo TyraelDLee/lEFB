@@ -20,14 +20,14 @@
   fixes.rel = 'stylesheet'; fixes.href = '/client-fixes.css';
   doc.head.appendChild(fixes);
   const stylesheetNodes = new Map();
-  pinch=window.EfbLanPinch?.({doc,record:n=>records.get(n.__efbId),online:()=>online,action:(...args)=>action(...args),repaint:(n,deep)=>render(viewRecords(n,deep)),cancelLegacy:()=>{finishMapTouch(true);if(gestures?.cancelAll())render(Array.from(records.values()));}});
+  pinch=window.EfbLanPinch?.({doc,record:n=>records.get(n.__efbId),online:()=>online,action:(...args)=>action(...args),repaint:(n,deep)=>render(viewRecords(n,deep)),rememberScroll:n=>gestures?.rememberScroll(n),cancelLegacy:n=>{finishMapTouch(true);return gestures?.takeOver(n);}});
   gestures = window.EfbLanGestures({doc,blocked:n=>pinch?.deferred(n),record:n=>records.get(n.__efbId),online:()=>online,action:(...args)=>action(...args),repaint:(n,deep)=>render(viewRecords(n,deep))});
   maps=window.EfbLanMaps?.({doc,online:()=>online,send,action:(...args)=>action(...args),scale:()=>scale});
   const quick=window.LefbQuick?.({doc,send,closeMap:()=>maps?.closeApp(),tap:(n,x,y)=>action(n,'tap',{x,y})});
   window.addEventListener('lefb-quick-settings',e=>quick?.configure(e.detail.enabled,e.detail.opacity));
   window.addEventListener('lefb-quick-dismiss',()=>quick?.close());
-  function cancelGestures(){const first=gestures?.cancelAll(),second=pinch?.cancelAll(),third=dropPan();return first||second||third;}
-  function held(n){return !!(panPreview?.target.contains(n)||gestures?.deferred(n)||pinch?.deferred(n));}
+  function cancelGestures(){const first=gestures?.cancelAll(),second=pinch?.cancelAll();return first||second;}
+  function held(n){return !!(gestures?.deferred(n)||pinch?.deferred(n));}
   function viewRecords(n,deep) {
     if(!n)return Array.from(records.values());
     const found=[];function visit(id){const r=records.get(id);if(!r)return;found.push(r);if(deep)for(const child of r.children||[])visit(child);}visit(n.__efbId);return found;
@@ -162,10 +162,6 @@
     for (const r of m.nodes) records.set(r.id, r);
     for (const id of m.removed || []) records.delete(id);
     const refresh=[...gestures.receive(m),...(pinch?.receive(m)||[])];
-    if(panPreview && (!records.has(panPreview.target.__efbId) || !records.has(panPreview.pane.__efbId) ||
-        m.viewAcks?.some(a=>a.id===panPreview.target.__efbId && a.token===panPreview.token))){
-      refresh.push({n:panPreview.target,deep:true});dropPan();
-    }
     for (const id of m.removed || []) { const n=nodes.get(id);if(!n||held(n))continue;n.remove();nodes.delete(id); }
     if(refresh.length){
       const updated=new Map(m.nodes.map(r=>[r.id,r]));
@@ -265,42 +261,14 @@
     action(e.target, name, {x:e.clientX,y:e.clientY,buttons:e.buttons});
   }, true);
   let lastMove = 0; doc.addEventListener('mousemove', e => { if (e.buttons && Date.now() - lastMove > 40) { lastMove = Date.now(); action(e.target,'mousemove',{x:e.clientX,y:e.clientY,buttons:e.buttons}); } }, true);
-  // Leaflet in the simulator expects a continuous mouse drag. iPad only emits
-  // compatibility mouse events for taps, so convert a single-finger map gesture.
+  // Legacy surfaces without a local view adapter still expect mouse events.
   const iniChart='.ini-efb .charts-chart-viewer__image';
-  let mapTouch = null, suppressMapMouseUntil = 0, panPreview=null, panSerial=0;
-  const panSession=Math.random().toString(36).slice(2);
-  function dropPan(){
-    const g=panPreview;if(!g)return false;
-    panPreview=null;clearTimeout(g.deadline);cancelAnimationFrame(g.raf);
-    if(mapTouch===g)mapTouch=null;
-    g.pane.style.translate=g.original;
-    g.target.style.removeProperty('--lefb-pan');
-    return true;
-  }
-  function restorePan(){
-    const n=panPreview?.target;
-    if(dropPan())render(viewRecords(n,true));
-  }
-  function paintPan(g){
-    g.raf=0;if(g!==panPreview)return;
-    const delta=(g.baseX+g.x-g.startX)+'px '+(g.baseY+g.y-g.startY)+'px';
-    // Independent translation preserves Leaflet's native transform, chart zoom and rotation.
-    g.pane.style.translate=delta;
-    if(!g.chart && g.target.hasAttribute('data-lefb-aerial-image'))g.target.style.setProperty('--lefb-pan',delta);
-  }
+  let mapTouch=null,suppressMapMouseUntil=0;
   function finishMapTouch(cancelled) {
     if (!mapTouch) return;
     const g = mapTouch; mapTouch = null; suppressMapMouseUntil = Date.now()+800;
-    const wait=g===panPreview && g.moved && !cancelled;
-    if(wait){
-      cancelAnimationFrame(g.raf);paintPan(g);
-      g.token=panSession+'-'+(++panSerial);
-      g.deadline=setTimeout(()=>{if(panPreview===g)restorePan();},1500);
-    }
     action(g.target,'mousemove',{x:g.x,y:g.y,buttons:1});
-    action(g.target,'mouseup',{x:g.x,y:g.y,buttons:0,token:wait?g.token:undefined});
-    if(!wait && panPreview===g)restorePan();
+    action(g.target,'mouseup',{x:g.x,y:g.y,buttons:0});
     if (!cancelled && !g.moved) action(g.target,'click',{x:g.x,y:g.y,buttons:0});
   }
   doc.addEventListener('touchstart', e => {
@@ -311,15 +279,7 @@
     if(pinch?.deferred(map)){e.preventDefault();return;}
     if (e.target.closest('.leaflet-control,button,a,input,select,textarea')) { suppressMapMouseUntil = 0; return; }
     e.preventDefault(); const t = e.touches[0];
-    const pane=chart || (map.closest('.ini-efb .tab-enroute') && map.querySelector('.leaflet-map-pane'));
-    if(panPreview && (panPreview.target!==map || panPreview.pane!==pane))restorePan();
     mapTouch = {target:map,id:t.identifier,x:t.clientX,y:t.clientY,startX:t.clientX,startY:t.clientY,moved:false,last:0};
-    if(pane){
-      const prev=panPreview;
-      if(prev){clearTimeout(prev.deadline);cancelAnimationFrame(prev.raf);}
-      panPreview=Object.assign(mapTouch,{pane,chart:!!chart,original:prev?.original??pane.style.translate,
-        baseX:prev?prev.baseX+prev.x-prev.startX:0,baseY:prev?prev.baseY+prev.y-prev.startY:0});
-    }
     suppressMapMouseUntil = Date.now()+800;
     action(map,'mousedown',{x:t.clientX,y:t.clientY,buttons:1});
   },{capture:true,passive:false});
@@ -328,7 +288,6 @@
     const t = Array.from(e.touches).find(t=>t.identifier===mapTouch.id); if (!t) { finishMapTouch(true); return; }
     const g = mapTouch; g.x = t.clientX; g.y = t.clientY;
     g.moved ||= Math.abs(g.x-g.startX)+Math.abs(g.y-g.startY)>5;
-    if(g===panPreview && g.moved && !g.raf)g.raf=requestAnimationFrame(()=>paintPan(g));
     if (Date.now()-g.last>=40) { g.last=Date.now(); action(g.target,'mousemove',{x:g.x,y:g.y,buttons:1}); }
   },{capture:true,passive:false});
   for (const name of ['touchend','touchcancel']) doc.addEventListener(name,e=>{
@@ -336,7 +295,7 @@
     const t = Array.from(e.changedTouches).find(t=>t.identifier===mapTouch.id);
     if (t) { mapTouch.x=t.clientX; mapTouch.y=t.clientY; finishMapTouch(name==='touchcancel'); }
   },{capture:true,passive:false});
-  window.addEventListener('blur',()=>{finishMapTouch(true);restorePan();});
+  window.addEventListener('blur',()=>{finishMapTouch(true);});
   function connect() {
     quick?.disconnected();
     cancelGestures();finishMapTouch(true); controlTouch=null;

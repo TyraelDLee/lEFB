@@ -23,16 +23,16 @@
   }
   function finish(g){
    clearTimeout(g.timer);
-   if(!valid(g)){release(g);repaint(g);return;}
+   if(!valid(g)||!env.online()||!g.n.getClientRects().length){release(g);repaint(g);return;}
    if(g.touching)return;
    if(!g.changed){if(!g.token){release(g);repaint(g);}return;}
    if(g.kind==='scroll'){g.x=Math.max(0,Math.min(g.n.scrollWidth-g.n.clientWidth,g.x));g.y=Math.max(0,Math.min(g.n.scrollHeight-g.n.clientHeight,g.y));writeScroll(g.n,g.x,g.y);}
    const token=session+'-'+(++serial);g.token=token;g.changed=false;
    const payload=g.kind==='scroll'?{token,x:g.x,y:g.y,viewKey:g.key}:{token,key:g.view.key,lat:g.final.lat,lon:g.final.lon,zoom:g.view.zoom,bearing:g.view.bearing};
    env.action(g.n,g.kind==='scroll'?'view-scroll':'view-map',payload);
-   clearTimeout(g.deadline);g.deadline=setTimeout(()=>{if(states.get(g.n)===g&&g.token===token){release(g);repaint(g);}},ackTimeout);
+   clearTimeout(g.deadline);g.deadline=setTimeout(()=>{if(states.get(g.n)===g&&g.token===token){if(g.touching)g.token=null;else{release(g);repaint(g);}}},ackTimeout);
   }
-  function settle(g){clearTimeout(g.timer);g.timer=setTimeout(()=>finish(g),idle);}
+  function settle(g){clearTimeout(g.timer);g.timer=setTimeout(()=>finish(g),g.kind==='map'||g.n.id==='efb_navigraph_chart_container_scroll'?350:idle);}
   function scrollParent(n){
    while(n&&n!==doc){if(n.nodeType===1&&n.__efbId){const s=doc.defaultView.getComputedStyle(n);if((/auto|scroll/.test(s.overflowY)&&n.scrollHeight>n.clientHeight+1)||(/auto|scroll/.test(s.overflowX)&&n.scrollWidth>n.clientWidth+1))return n;}n=n.parentNode;}
    return null;
@@ -53,9 +53,10 @@
   function preview(g){g.pane.style.transform='translate3d('+g.dx+'px,'+g.dy+'px,0) '+g.transform;}
   function endMap(cancelled){
    const g=mapTouch;if(!g)return;mapTouch=null;g.touching=false;
-   if(cancelled){g.dx=g.oldDx;g.dy=g.oldDy;g.final=pan(g.view,g.dx,g.dy);preview(g);if(!g.token){release(g);repaint(g);}return;}
+   if(cancelled){g.dx=g.oldDx;g.dy=g.oldDy;g.changed=g.oldChanged;g.final=pan(g.view,g.dx,g.dy);preview(g);}
+   if(g.changed){settle(g);return;}
+   if(cancelled){if(!g.token){release(g);repaint(g);}return;}
    if(!g.moved){if(!g.token){release(g);repaint(g);env.action(g.n,'mousedown',{x:g.startX,y:g.startY,buttons:1});env.action(g.n,'mouseup',{x:g.startX,y:g.startY,buttons:0});env.action(g.n,'click',{x:g.startX,y:g.startY,buttons:0});}return;}
-   finish(g);
   }
   let mapMouseUntil=0;
   doc.addEventListener('touchstart',e=>{
@@ -70,7 +71,7 @@
     let g=states.get(map);
     if(g&&(!sameView(g.view,view)||g.pane!==pane)){release(g);repaint(g);g=null;}
     if(!g){g=fresh(map,'map');g.view={...view};g.pane=pane;g.transform=pane.style.transform;g.dx=0;g.dy=0;}
-    const t=e.touches[0];g.touchId=t.identifier;g.startX=t.clientX;g.startY=t.clientY;g.oldDx=g.dx;g.oldDy=g.dy;g.moved=false;g.touching=true;mapTouch=g;
+    clearTimeout(g.timer);g.oldChanged=g.changed;const t=e.touches[0];g.touchId=t.identifier;g.startX=t.clientX;g.startY=t.clientY;g.oldDx=g.dx;g.oldDy=g.dy;g.moved=false;g.touching=true;mapTouch=g;
     return;
    }
    const n=scrollParent(target);if(n&&!env.blocked?.(n)){const g=fresh(n,'scroll');g.touching=true;clearTimeout(g.timer);}
@@ -99,7 +100,7 @@
     const current=record(g.n);
     if(!current||(g.kind==='map'&&!sameView(g.view,current.view))||(g.kind==='scroll'&&g.key!==identity(g.n))){release(g);refresh.push({n:g.n,deep:g.kind==='map'});continue;}
     const ack=(m.viewAcks||[]).find(a=>a.id===g.n.__efbId&&a.token===g.token);
-    if(ack){if(ack.ok&&g.touching){g.token=null;clearTimeout(g.deadline);}else{release(g);refresh.push({n:g.n,deep:g.kind==='map'});}}
+    if(ack){if(g.touching){g.token=null;clearTimeout(g.deadline);}else{release(g);refresh.push({n:g.n,deep:g.kind==='map'});}}
    }
    return refresh;
   }
@@ -114,6 +115,14 @@
   function cancelAll(){const had=states.size>0;for(const g of states.values())stopTimer(g);states.clear();mapTouch=null;return had;}
   root.addEventListener('blur',()=>{if(cancelAll())repaint();});
   root.addEventListener('resize',()=>{if(cancelAll())repaint();});
-  return {receive,deferred,afterPatch,cancelAll,applyScroll(n,xy){if(!states.has(n))writeScroll(n,xy[0],xy[1]);}};
+  // The pinch controller continues from the already visible pan/scroll.
+  // Detach only this surface, without restoring stale simulator coordinates.
+  function takeOver(n){
+   const g=states.get(n);if(!g)return null;
+   release(g);return g.changed||g.token?g:null;
+  }
+  // A scroll event from pinch positioning may fire after the view unlocks.
+  function rememberScroll(n){echo.set(n,{x:n.scrollLeft,y:n.scrollTop});}
+  return {receive,deferred,afterPatch,cancelAll,takeOver,rememberScroll,applyScroll(n,xy){if(!states.has(n))writeScroll(n,xy[0],xy[1]);}};
  };
 })(window);

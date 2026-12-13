@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SimulatorSession")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c2d11b64e55a7fd2c011952d33e74b9da16720f7")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+bd8cfb9e5f83b8194e4b956152ae2fa62a273596")]
 [assembly: System.Reflection.AssemblyProductAttribute("SimulatorSession")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SimulatorSession")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

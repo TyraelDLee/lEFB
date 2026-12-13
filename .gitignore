@@ -10,4 +10,5 @@ TEST-REPORT_local.md
 .idea/
 README.updated.md
 *.bak
-*.ps1
+Build.ps1
+Prepare-Shared.ps1
