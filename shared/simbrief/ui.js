@@ -11,6 +11,8 @@
  function aircraftCode(value){
   var s=String(value||'').toUpperCase().replace(/_/g,' '),m;
   if(/A380|A388/.test(s))return 'A388';
+  if(/A35K\b|A350[ -]*1000/.test(s))return 'A35K';
+  if(/A359\b|A350[ -]*900/.test(s))return 'A359';
   if((m=s.match(/737[ -]*([6789])00/)))return 'B73'+m[1];
   if(/777[ -]*F/.test(s))return 'B77F';
   if(/777[ -]*200[ -]*LR/.test(s))return 'B77L';
@@ -20,6 +22,16 @@
  }
  function currentAircraftCode(){
   if(document.querySelector('ini-efb-a380-int,ini-efb-a380-ext'))return 'A388';
+  if(document.querySelector('ini-efb-a350-v2')){
+   var vars=['ATC TYPE','ATC MODEL','TITLE'];
+   for(var i=0;i<vars.length;i++){
+    try{
+     var subtype=aircraftCode(root.SimVar.GetSimVarValue(vars[i],'string'));
+     if(subtype==='A359'||subtype==='A35K')return subtype;
+    }catch(_){}
+   }
+   return ''; // Until the variant is known, show the full fleet.
+  }
   var code=aircraftCode(root.pmdg_tablet_path)||aircraftCode(location.pathname);
   try{if(!code&&typeof getAircraftType==='function')code=aircraftCode(getAircraftType());}catch(_){}
   try{if(!code)code=aircraftCode(root.SimVar.GetSimVarValue('TITLE','string'));}catch(_){}

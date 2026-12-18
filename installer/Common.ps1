@@ -21,7 +21,7 @@ function Update-Layout($Package) {
     Write-Utf8 (Join-Path $base 'layout.json') ([ordered]@{content=$entries} | ConvertTo-Json -Depth 6)
 }
 function Write-HostConfig($Config) {
-    $folder = Join-Path $Config.PackagePath 'html_ui\Pages\VCockpit\Instruments\PMDGTablet\lan-bridge'
+    $folder = Join-Path $Config.PackagePath 'html_ui\Pages\VCockpit\Instruments\lEFB\lan-bridge'
     if (-not (Test-Path -LiteralPath $folder)) { throw "Bridge host files missing: $folder" }
     $js = 'window.EFB_LAN_CONFIG = ' + ([ordered]@{enabled=$true;port=$Config.Port;hostKey=$Config.HostKey} | ConvertTo-Json -Compress) + ';'
     Write-Utf8 (Join-Path $folder 'lan-bridge-config.js') $js

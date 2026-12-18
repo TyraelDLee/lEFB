@@ -58,14 +58,15 @@ public static class AirportInventoryStore {
         if(package!=null) {
             Paths.NoLink(package);
             if(!File.Exists(Path.Combine(package,"manifest.json")))throw new IOException(Ui.T("找不到已安装的 EFB，请先安装 / 更新后再修改机场列表。"));
-            var target=Paths.Child(package,Installer.AirportsRelative);
+            var relative=Installer.InstalledFile(package,Installer.AirportsRelative);
+            var target=Paths.Child(package,relative);
             // Update just this layout entry, without enumerating the package or
             // reading/writing any aircraft/scenery assets on each checkbox click.
             var layoutFile=Paths.Child(package,"layout.json");Paths.NoLink(layoutFile);
             var layout=JsonNode.Parse(File.ReadAllText(layoutFile))??throw new IOException(Ui.T("EFB layout.json 无法读取。"));
             if(layout["content"] is not JsonArray entries)throw new IOException(Ui.T("EFB layout.json 缺少 content 列表。"));
-            var entry=entries.OfType<JsonObject>().FirstOrDefault(e=>string.Equals((string?)e["path"],Installer.AirportsRelative,StringComparison.OrdinalIgnoreCase));
-            if(entry==null){entry=new JsonObject{{"path",Installer.AirportsRelative}};entries.Add(entry);}
+            var entry=entries.OfType<JsonObject>().FirstOrDefault(e=>string.Equals((string?)e["path"],relative,StringComparison.OrdinalIgnoreCase));
+            if(entry==null){entry=new JsonObject{{"path",relative}};entries.Add(entry);}
             entry["size"]=Encoding.UTF8.GetByteCount(text);entry["date"]=DateTime.UtcNow.ToFileTimeUtc();
             writes.Add((target,text));writes.Add((layoutFile,layout.ToJsonString(Json)));
         }

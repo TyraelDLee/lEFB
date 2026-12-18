@@ -12,7 +12,7 @@ sealed class NativeResources {
     public record Failure(string Id,string Kind,string Reason,int Status,string Mime,DateTime Updated);
     int bytes;
     public record Resource(byte[] Data,string Mime,bool Artwork);
-    // Hold only completed A380 UI artwork across a break in the instrument
+    // Hold only completed iniBuilds UI artwork across a break in the instrument
     // socket. No extra copy of the image buffers, no disk cache.
     public Dictionary<string,Resource> SaveArtwork() {
         var result=new Dictionary<string,Resource>();
@@ -52,7 +52,7 @@ sealed class NativeResources {
             byte[] decoded;try{decoded=Convert.FromBase64String(upload.Text.ToString());}catch(FormatException){throw new JsonException("Invalid image data");}
             var oldSize=ready.TryGetValue(key,out var old)?old.Data.Length:0;
             if(bytes-oldSize+decoded.Length>MaxBytes || (ready.Count>=512&&old==null))throw new JsonException("Image cache full");
-            bool artwork=message.TryGetProperty("kind",out var kind)&&kind.ValueKind==JsonValueKind.String&&kind.GetString()=="a380-image";
+            bool artwork=message.TryGetProperty("kind",out var kind)&&kind.ValueKind==JsonValueKind.String&&(kind.GetString() is "a380-image" or "ini-image");
             ready[key]=new(decoded,mime,artwork);failures.Remove(message.GetProperty("id").GetString()!);bytes+=decoded.Length-oldSize;return true;
         }
     }

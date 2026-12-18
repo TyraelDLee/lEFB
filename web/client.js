@@ -20,7 +20,7 @@
   fixes.rel = 'stylesheet'; fixes.href = '/client-fixes.css';
   doc.head.appendChild(fixes);
   const stylesheetNodes = new Map();
-  pinch=window.EfbLanPinch?.({doc,record:n=>records.get(n.__efbId),online:()=>online,action:(...args)=>action(...args),repaint:(n,deep)=>render(viewRecords(n,deep)),rememberScroll:n=>gestures?.rememberScroll(n),cancelLegacy:n=>{finishMapTouch(true);return gestures?.takeOver(n);}});
+  pinch=window.EfbLanPinch?.({doc,iniMaxScale:n=>maps?.iniMaxScale(n),previewIni:(...args)=>maps?.previewIni(...args),scale:()=>scale,record:n=>records.get(n.__efbId),online:()=>online,action:(...args)=>action(...args),repaint:(n,deep)=>render(viewRecords(n,deep)),rememberScroll:n=>gestures?.rememberScroll(n),cancelLegacy:n=>{finishMapTouch(true);return gestures?.takeOver(n);}});
   gestures = window.EfbLanGestures({doc,blocked:n=>pinch?.deferred(n),record:n=>records.get(n.__efbId),online:()=>online,action:(...args)=>action(...args),repaint:(n,deep)=>render(viewRecords(n,deep))});
   maps=window.EfbLanMaps?.({doc,online:()=>online,send,action:(...args)=>action(...args),scale:()=>scale});
   const quick=window.LefbQuick?.({doc,send,closeMap:()=>maps?.closeApp(),tap:(n,x,y)=>action(n,'tap',{x,y})});
@@ -36,7 +36,7 @@
     // Keep native layout/coordinates intact, but exclude unused simulator texture
     // space from the fit calculation. The outer surface clips that space away.
     frame.style.width = width + 'px'; frame.style.height = height + 'px';
-    const measured = (doc.querySelector('pmdg-tablet,ini-efb-a380-int,ini-efb-a380-ext') || doc.getElementById('FullScreen'))?.getBoundingClientRect();
+    const measured = (doc.querySelector('pmdg-tablet,ini-efb-a380-int,ini-efb-a380-ext,ini-efb-a350-v2') || doc.getElementById('FullScreen'))?.getBoundingClientRect();
     let r = contentRect || measured;
     if (!r || ![r.x,r.y,r.width,r.height].every(Number.isFinite) || r.width <= 0 || r.height <= 0)
       r = {x:0,y:0,width,height};
@@ -252,6 +252,11 @@
   for (const name of ['mousedown','mouseup','click']) doc.addEventListener(name, e => {
     if(maps?.owned(e.target))return;
     if (compatibilityMouse(e)) { e.preventDefault(); return; }
+    const dashboardButton=e.target.closest?.('.ini-efb .page-dashboard .dashboard-buttons button');
+    if(dashboardButton){
+      if(name==='click'&&!disabledControl(dashboardButton))action(dashboardButton,'tap',{x:e.clientX,y:e.clientY});
+      return;
+    }
     if (Date.now() < suppressMapMouseUntil && e.target.closest?.('.leaflet-container')) { e.preventDefault(); return; }
     if (name === 'click' && e.target.closest('a')) e.preventDefault();
     if (name === 'mousedown') mouseDragTarget = e.target.closest?.('.leaflet-container');
@@ -296,6 +301,17 @@
     if (t) { mapTouch.x=t.clientX; mapTouch.y=t.clientY; finishMapTouch(name==='touchcancel'); }
   },{capture:true,passive:false});
   window.addEventListener('blur',()=>{finishMapTouch(true);});
+  // Reconnecting a socket does not replace the running WebView document.
+  // Only the first ping of a new connection carries the host's web revision.
+  let webRevision;
+  function webChanged(revision) {
+    if (!revision) return false;
+    if (!webRevision) webRevision = revision;
+    if (revision === webRevision) return false;
+    try { sessionStorage.setItem('lefb-update-seat', side.value); } catch (_) {}
+    location.reload();
+    return true;
+  }
   function connect() {
     quick?.disconnected();
     cancelGestures();finishMapTouch(true); controlTouch=null;
@@ -305,13 +321,19 @@
     timeout = setTimeout(() => s.close(), 8000);
     s.onopen = () => { clearTimeout(timeout); lastReceive = Date.now(); serverTime = 0; maps?.socketOpened(); };
     s.onmessage = e => { if (socket !== s) return; lastReceive = Date.now(); const m = JSON.parse(e.data);
+      if (m.type === 'ping' && webChanged(m.webRevision)) return;
       if(m.type==='apps')quick?.receiveApps(m);
       else if (m.type === 'ping') { serverTime = m.now; localTime = performance.now(); send({type:'pong'}); } else if (m.type === 'host') state(m.online ? 'Synchronizing EFB…' : 'Waiting for MSFS to load an aircraft and open the EFB…', false); else if (m.type === 'frame' || m.type === 'patch') apply(m); };
     s.onclose = () => { if (socket !== s) return; clearTimeout(timeout); state('Disconnected. Reconnecting…', false); retry = setTimeout(connect, 3000); };
   }
   setInterval(() => { if (socket?.readyState === 1 && Date.now() - lastReceive > 35000) { state('Connection timed out. Retrying…',false); socket.close(); } }, 1000);
-  // A new browser session always opens the captain's tablet, regardless of old preferences.
+  // A normal launch starts on CA. Only an automatic web update keeps the seat.
   side.value = 'CA';
+  try {
+    if (sessionStorage.getItem('lefb-update-seat') === 'FO') side.value = 'FO';
+    sessionStorage.removeItem('lefb-update-seat');
+  } catch (_) {}
+  side.setAttribute('aria-checked', String(side.value === 'FO'));
   side.onclick = () => {
     side.value = side.value === 'CA' ? 'FO' : 'CA';
     side.setAttribute('aria-checked',String(side.value === 'FO'));

@@ -6,7 +6,7 @@
   {"Zh":"已检测到官方 SimBrief EFB 应用。请在该应用中登录后使用 Dispatch。","En":"Official SimBrief EFB app detected. Sign in there to use Dispatch."},
   {"Zh":"未检测到官方 SimBrief EFB 应用。Dispatch 会显示安装说明，其他功能不受影响。","En":"Official SimBrief EFB app not detected. Open Dispatch for setup instructions. Other features are unaffected."},
   {"Zh":"无法确认官方 SimBrief EFB 应用的安装状态。Dispatch 将在打开时检查登录状态。","En":"Could not verify the SimBrief EFB installation. Dispatch will check the shared login when opened."},
-  {"Zh":"未识别到可自动加载的 A380 平板入口。请使用 Coherent GT Debugger 手动挂接。","En":"No compatible A380 tablet entry was found for automatic loading. Attach the tablet manually with Coherent GT Debugger."},
+  {"Zh":"未识别到可自动加载的 {0} 平板入口。请使用 Coherent GT Debugger 手动挂接。","En":"No compatible {0} tablet entry was found for automatic loading. Attach the tablet manually with Coherent GT Debugger."},
   {"Zh":"未找到兼容的本机平板。请检查 Community 目录及飞机安装。","En":"No compatible tablet was found. Check the Community folder and aircraft installation."},
   {"Zh":"无法读取原版平板文件：{0}","En":"Could not read the original tablet file: {0}"},
   {"Zh":"无法识别原版平板入口：{0}","En":"Unrecognized native tablet entry: {0}"},

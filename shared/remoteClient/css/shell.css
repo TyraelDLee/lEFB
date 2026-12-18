@@ -670,18 +670,8 @@ body.booting #efbRight { display: none; }
 .set-field--action[title] { cursor: default; }
 
 /* Match PMDG GroundOps colors without changing GSX layout or state colors. */
-@font-face {
-  font-family: 'PMDG Inter';
-  src: url('../../Assets/Fonts/Inter-Regular.ttf') format('truetype');
-  font-weight: 400;
-}
-@font-face {
-  font-family: 'PMDG Inter';
-  src: url('../../Assets/Fonts/Inter-Bold.ttf') format('truetype');
-  font-weight: 700;
-}
 :root { --bg: #323639; --surface-bg: #323639; }
 html body, html.legacy body {
   background-color: #323639;
-  font-family: 'PMDG Inter', 'Segoe UI', Arial, sans-serif;
+  font-family: 'lEFB Inter', 'Segoe UI', Arial, sans-serif;
 }

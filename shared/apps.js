@@ -73,7 +73,7 @@ function installRemoteApps(bus, env) {
     }
 
     installGsxRemoteHost(bus, env);
-    const base = "/Pages/VCockpit/Instruments/PMDGTablet/shared";
+    const base = "/Pages/VCockpit/Instruments/lEFB/shared";
     const publisher = bus.getPublisher();
 
     function gsxUrl() {

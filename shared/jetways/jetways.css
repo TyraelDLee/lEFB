@@ -1,4 +1,4 @@
-#ini_jetways{box-sizing:border-box;width:100%;height:100%;padding:24px 28px;background:#474d52;color:#ecf0f2;font-family:Inter,Arial,sans-serif;flex-direction:column;font-size:26px;overflow:hidden}
+#ini_jetways{box-sizing:border-box;width:100%;height:100%;padding:24px 28px;background:#474d52;color:#ecf0f2;font-family:'lEFB Inter',Arial,sans-serif;flex-direction:column;font-size:26px;overflow:hidden}
 #ini_jetways *{box-sizing:border-box}
 #ini_jetways .jw-header{display:flex;align-items:center;justify-content:space-between;flex-shrink:0;margin-bottom:18px}
 #ini_jetways h1{font-size:40px;font-weight:600;margin:0 0 6px}

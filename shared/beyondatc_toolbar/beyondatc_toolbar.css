@@ -570,16 +570,6 @@ html, body { width:100%; height:100%; overflow:hidden; }
 #batc-actions > *, #batc-freq > * { flex-shrink:0; }
 
 /* PMDG visual integration: retain existing column structure and scrolling. */
-@font-face {
-  font-family: 'PMDG Inter';
-  src: url('../Assets/Fonts/Inter-Regular.ttf') format('truetype');
-  font-weight: 400;
-}
-@font-face {
-  font-family: 'PMDG Inter';
-  src: url('../Assets/Fonts/Inter-SemiBold.ttf') format('truetype');
-  font-weight: 600;
-}
 :root, html[theme="dark"] {
   --background-color: #323639;
   --window-background-color: #323639;
@@ -596,12 +586,12 @@ html, body { width:100%; height:100%; overflow:hidden; }
 }
 /* Scope fonts away from the bottom instruction cards. */
 #batcFacility, #atc-communication, .panel-right {
-  font-family: 'PMDG Inter', 'Segoe UI', Arial, sans-serif;
+  font-family: 'lEFB Inter', 'Segoe UI', Arial, sans-serif;
 }
 #batcFacilityText { font-size: 26px; font-weight: 600; }
 #atc-communication .message { font-size: 30px; line-height: 1.35; font-weight: 400; }
 .panel-right button {
-  font-family: 'PMDG Inter', 'Segoe UI', Arial, sans-serif;
+  font-family: 'lEFB Inter', 'Segoe UI', Arial, sans-serif;
   font-size: 22px;
   line-height: 1.25;
   height: auto;
@@ -809,7 +799,7 @@ html, body { width:100%; height:100%; overflow:hidden; }
   border: 0;
   border-radius: 10px;
   background: #2f3337;
-  font-family: 'PMDG Inter', 'Segoe UI', Arial, sans-serif;
+  font-family: 'lEFB Inter', 'Segoe UI', Arial, sans-serif;
 }
 #atc-boxes .message-boxes {
   flex: 0 0 auto;

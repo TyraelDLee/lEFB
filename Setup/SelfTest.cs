@@ -83,7 +83,7 @@ internal static class SelfTest {
             var bundle=Path.Combine(root,"Bundle");var source=Path.Combine(bundle,"package","zzz-lEFB");
             var htmlRelative="html_ui/Pages/VCockpit/Instruments/PMDGTablet/pmdg-777-300ER/PMDGTabletCA.html";
             Put(Path.Combine(source,"manifest.json"),"{\"creator\":\"lEFB\",\"title\":\"lEFB Tablet Extension\"}");
-            var import="<script type=\"text/html\" import-script=\"/Pages/VCockpit/Instruments/PMDGTablet/lan-bridge/lan-bridge-host.js\"></script>\n";
+            var import="<script type=\"text/html\" import-script=\"/Pages/VCockpit/Instruments/lEFB/lan-bridge/lan-bridge-host.js\"></script>\n";
             Put(Path.Combine(source,htmlRelative),import+"<div>EFB</div>");
             Put(Path.Combine(source,Installer.HostRelative,"lan-bridge-host.js"),"// fixture");
             Put(Path.Combine(source,Installer.HostRelative,"lan-bridge-config.js"),"// disabled");

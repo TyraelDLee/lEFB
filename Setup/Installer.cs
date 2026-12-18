@@ -98,22 +98,33 @@ public sealed class InstallFiles {
 public sealed class Installer(string bundle,string root,bool shortcuts=true,string? manager=null,Action<string>? checkpoint=null,string? menuOverride=null) {
     public const string LaunchName="lEFB";
     public const string ManagerShortcutName="lEFB Setup";
-    public const string HostRelative="html_ui/Pages/VCockpit/Instruments/PMDGTablet/lan-bridge";
+    public const string HostRelative=ThinTablet.Extension+"/lan-bridge";
+    const string HostUrl=ThinTablet.ExtensionUrl+"/lan-bridge";
+    const string DispatchRelative=ThinTablet.Extension+"/shared/simbrief";
+    // Before Install/Update, the settings UI may still be editing a pre-migration package.
+    // Only fall back to existing files in that package. All newly staged files use Extension.
+    internal static string InstalledFile(string package,string current) {
+        if(File.Exists(Paths.Child(package,current)))return current;
+        var previous=ThinTablet.Tablet+current[ThinTablet.Extension.Length..];
+        return File.Exists(Paths.Child(package,previous))?previous:current;
+    }
     static readonly JsonSerializerOptions Json=new(){WriteIndented=true,PropertyNameCaseInsensitive=true};
     public string Root {get;}=Paths.Full(root);
     string StateFile=>Path.Combine(Root,"install-state.json");
     string ConfigFile=>Path.Combine(Root,"bridge.json");
     string AirlabsFile=>Path.Combine(Root,"airlabs.json");
     public AirlabsSettings Airlabs()=>File.Exists(AirlabsFile)?JsonSerializer.Deserialize<AirlabsSettings>(File.ReadAllText(AirlabsFile),Json)??new():new();
-    public const string AirlabsRelative="html_ui/Pages/VCockpit/Instruments/PMDGTablet/shared/simbrief/airlabs-settings.json";
-    internal const string SimBriefHint=ThinTablet.Tablet+"/shared/simbrief/availability.js";
-    public const string AirportsRelative="html_ui/Pages/VCockpit/Instruments/PMDGTablet/shared/simbrief/installed-airports.json";
+    public const string AirlabsRelative=DispatchRelative+"/airlabs-settings.json";
+    internal const string SimBriefHint=DispatchRelative+"/availability.js";
+    public const string AirportsRelative=DispatchRelative+"/installed-airports.json";
     string AirportsFile=>Path.Combine(Root,"installed-airports.json");
     public bool HasLocalAirports=>File.Exists(AirportsFile);
     public AirportInventory LoadOrScanAirports(string community,string simConfig)=>HasLocalAirports?AirportInventoryStore.Load(AirportsFile):RefreshAirports(community,simConfig);
     public AirportInventory Airports() {
         if(File.Exists(AirportsFile))return AirportInventoryStore.Load(AirportsFile);
-        var state=State();return state==null?new():AirportInventoryStore.Load(Paths.Child(Path.Combine(state.CommunityPath,"zzz-lEFB"),AirportsRelative));
+        var state=State();if(state==null)return new();
+        var package=Paths.Child(state.CommunityPath,"zzz-lEFB");
+        return AirportInventoryStore.Load(Paths.Child(package,InstalledFile(package,AirportsRelative)));
     }
     void SaveAirports(AirportInventory inventory) {
         var state=State();AirportInventoryStore.Save(AirportsFile,state==null?null:Paths.Child(state.CommunityPath,"zzz-lEFB"),inventory);
@@ -196,15 +207,16 @@ public sealed class Installer(string bundle,string root,bool shortcuts=true,stri
         var host=Paths.Child(stage,HostRelative);
         if(cfg!=null){if(!File.Exists(Path.Combine(host,"lan-bridge-host.js")))throw new IOException(Ui.T("安装包缺少 LAN 适配器，请重新解压完整安装包。"));File.WriteAllText(Path.Combine(host,"lan-bridge-config.js"),HostConfig(cfg),new UTF8Encoding(false));}
         var entries=Paths.Files(stage).Where(f=>Regex.IsMatch(Path.GetFileName(f),"^PMDGTablet(CA|FO)\\.html$",RegexOptions.IgnoreCase) ||
-            Same(f,Path.Combine(stage,ThinTablet.IniExt)) || Same(f,Path.Combine(stage,ThinTablet.IniInt))).ToArray();
+            Same(f,Path.Combine(stage,ThinTablet.IniExt)) || Same(f,Path.Combine(stage,ThinTablet.IniInt)) ||
+            Same(f,Path.Combine(stage,ThinTablet.Ini350))).ToArray();
         if(cfg!=null && entries.Length==0 && !File.Exists(Path.Combine(host,"ini-a380-attach.js")))
             throw new IOException(Ui.T("安装包中未找到 PMDG 平板页面，无法启用 LAN。"));
         foreach(var file in entries) {
             var text=File.ReadAllText(file);
             // Rebuild both imports for every mode, including upgrades from an EFB-only payload.
             text=Regex.Replace(text,@"<script\b[^>]*import-script\s*=\s*[""'][^""']*/lan-bridge/lan-bridge-(?:config|host)\.js[""'][^>]*>\s*</script>\r?\n?","",RegexOptions.IgnoreCase);
-            if(cfg!=null)text="<script type=\"text/html\" import-script=\"/Pages/VCockpit/Instruments/PMDGTablet/lan-bridge/lan-bridge-config.js\"></script>\r\n"+
-                "<script type=\"text/html\" import-script=\"/Pages/VCockpit/Instruments/PMDGTablet/lan-bridge/lan-bridge-host.js\"></script>\r\n"+text;
+            if(cfg!=null)text="<script type=\"text/html\" import-script=\""+HostUrl+"/lan-bridge-config.js\"></script>\r\n"+
+                "<script type=\"text/html\" import-script=\""+HostUrl+"/lan-bridge-host.js\"></script>\r\n"+text;
             File.WriteAllText(file,text,new UTF8Encoding(false));
         }
         if(cfg==null)Paths.DeleteTree(host,stage);
@@ -367,7 +379,9 @@ public sealed class Installer(string bundle,string root,bool shortcuts=true,stri
         var cfg=Config()??throw new IOException(Ui.T("LAN 配置缺失。"));var wasRunning=Running();Stop();
         var tx=new InstallFiles();
         try{cfg.Port=port;CheckPort(cfg);}catch{if(wasRunning)Start();throw;}
-        tx.Write(ConfigFile,JsonSerializer.Serialize(cfg,Json));tx.Write(Paths.Child(cfg.PackagePath,HostRelative+"/lan-bridge-config.js"),HostConfig(cfg));Layout(cfg.PackagePath);if(wasRunning)Start();
+        var hostFile=InstalledFile(cfg.PackagePath,HostRelative+"/lan-bridge-config.js");
+        tx.Write(ConfigFile,JsonSerializer.Serialize(cfg,Json));
+        tx.Write(Paths.Child(cfg.PackagePath,hostFile),HostConfig(cfg));Layout(cfg.PackagePath);if(wasRunning)Start();
     }
     public void Uninstall(IProgress<string> log) {
         RequireClosedSimulator();var state=State()??throw new IOException(Ui.T("尚未找到安装记录。"));

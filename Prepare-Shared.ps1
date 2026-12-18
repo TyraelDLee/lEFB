@@ -1,16 +1,25 @@
-param([Parameter(Mandatory=$true)][string]$TabletPath, [switch]$AuthProbe, [string]$ThinImportsFile)
+param([Parameter(Mandatory=$true)][string]$InstrumentsPath, [switch]$AuthProbe, [string]$ThinImportsFile)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'installer/Common.ps1')
 $source=Join-Path $PSScriptRoot 'shared'
-$tablet=[IO.Path]::GetFullPath($TabletPath)
+$instruments=[IO.Path]::GetFullPath($InstrumentsPath)
+$tablet=Join-Path $instruments 'PMDGTablet'
+
 $dist=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'dist'))+[IO.Path]::DirectorySeparatorChar
-if(-not $tablet.StartsWith($dist,[StringComparison]::OrdinalIgnoreCase)){throw 'Shared preparation is restricted to build outputs'}
-$shared=Join-Path $tablet 'shared'
+if(-not $instruments.StartsWith($dist,[StringComparison]::OrdinalIgnoreCase)){throw 'Shared preparation is restricted to build outputs'}
+$shared=Join-Path $instruments 'lEFB/shared'
+# Static Inter 4.001 from google/fonts ofl/inter, optical size 14, weights 400/600/700.
+# Keep the license with the fonts, including in builds made without any aircraft installed.
+foreach ($font in 'Inter-Regular.ttf','Inter-SemiBold.ttf','Inter-Bold.ttf','OFL.txt') {
+    if (!(Test-Path -LiteralPath (Join-Path $source "Assets/Fonts/$font") -PathType Leaf)) {
+        throw "Missing bundled Inter resource: $font"
+    }
+}
 New-Item -ItemType Directory -Path $shared -Force | Out-Null
 if ($ThinImportsFile) {
     foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File -Force) {
         $rel=[IO.Path]::GetRelativePath($source,$file.FullName).Replace('\','/')
-        if ($rel -match '(^|/)\.|^Assets/Fonts/|/(airlabs-settings|installed-airports)\.json$') {continue}
+        if ($rel -match '(^|/)\.|/(airlabs-settings|installed-airports)\.json$') {continue}
         if (!$AuthProbe -and $rel.StartsWith('simbrief-auth-probe/')) {continue}
         $to=Join-Path $shared $rel
         New-Item -ItemType Directory -Path (Split-Path $to) -Force | Out-Null
@@ -19,7 +28,7 @@ if ($ThinImportsFile) {
 } else {
     Get-ChildItem -LiteralPath $source -Force | Copy-Item -Destination $shared -Recurse -Force
 }
-$prefix='/Pages/VCockpit/Instruments/PMDGTablet/shared'
+$prefix='/Pages/VCockpit/Instruments/lEFB/shared'
 $wrapper=@'
 function installRemoteApps(bus) {
     if (typeof Dashboard !== 'undefined' && typeof DualMap !== 'undefined' && typeof Navigraph !== 'undefined')
@@ -159,7 +168,7 @@ function installRemoteApps(bus) {
 '@
 $wrapper += [Environment]::NewLine + (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'thin/pmdg-map-startup.js') -Raw -Encoding UTF8) + [Environment]::NewLine
 $imports=@()
-foreach($style in @('apps.css','landing-analysis/landing-analysis.css','jetways/jetways.css','simbrief/simbrief.css')){$imports+='<link rel="stylesheet" href="'+$prefix+'/'+$style+'" />'}
+foreach($style in @('fonts.css','apps.css','landing-analysis/landing-analysis.css','jetways/jetways.css','simbrief/simbrief.css')){$imports+='<link rel="stylesheet" href="'+$prefix+'/'+$style+'" />'}
 foreach($script in @('landing-analysis/core.js','landing-analysis/host.js','landing-analysis/ui.js','jetways/controller.js','jetways/ui.js','simbrief/availability.js','simbrief/core.js','simbrief/api.js','simbrief/routes.js','simbrief/tools.js','simbrief/ui.js','apps.js')){$imports+='<script type="text/html" import-script="'+$prefix+'/'+$script+'"></script>'}
 if($AuthProbe){
     $imports+='<link rel="stylesheet" href="'+$prefix+'/simbrief-auth-probe/probe.css" />'

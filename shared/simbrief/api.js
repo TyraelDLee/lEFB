@@ -90,7 +90,7 @@
    x.onerror=function(){reject(new Error('AirLabs network / browser origin error.'));};x.ontimeout=function(){reject(new Error('AirLabs request timed out.'));};x.send();
   });}
   function key(){
-   if(!settings)settings=read('/Pages/VCockpit/Instruments/PMDGTablet/shared/simbrief/airlabs-settings.json').then(function(data){var k=String(data.ApiKey||'').trim();if(!k)settings=null;return k;}).catch(function(e){settings=null;throw e;});return settings;
+   if(!settings)settings=read('/Pages/VCockpit/Instruments/lEFB/shared/simbrief/airlabs-settings.json').then(function(data){var k=String(data.ApiKey||'').trim();if(!k)settings=null;return k;}).catch(function(e){settings=null;throw e;});return settings;
   }
   function utcMinutes(time){
    var m=/(?:^|[T ])([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?Z?$/.exec(String(time||'').trim());
@@ -167,7 +167,7 @@
   };
   // One small local read per preferred Pick, never a background poll. The
   // installer can change the enabled projection while this app stays open.
-  this.installedAirports=function(){return read('/Pages/VCockpit/Instruments/PMDGTablet/shared/simbrief/installed-airports.json?revision='+Date.now());};
+  this.installedAirports=function(){return read('/Pages/VCockpit/Instruments/lEFB/shared/simbrief/installed-airports.json?revision='+Date.now());};
  }
  root.PMDGAirlabsClient=AirlabsClient;
 

@@ -10,21 +10,21 @@ html.lefb-hide-dock #remote-app-launchers {display:none!important}
    leaving desktop and mobile browsers free to paint their default button face.
    Let every explicit aircraft background, including state colours, win. */
 @layer lefb-instrument-defaults {
-  :where(ini-efb-a380-int, ini-efb-a380-ext) button { background-color: transparent; }
+  :where(ini-efb-a380-int, ini-efb-a380-ext, ini-efb-a350-v2) button { background-color: transparent; }
 }
 /* Vertical navigation uses full-width, content-height rows in the cockpit.
    In Chromium the horizontal tab flex rule instead expands them vertically. */
-:where(ini-efb-a380-int, ini-efb-a380-ext) .tabs--sidebar > .tabs__header {
+:where(ini-efb-a380-int, ini-efb-a380-ext, ini-efb-a350-v2) .tabs--sidebar > .tabs__header {
   justify-content: flex-start;
   overflow-y: auto;
 }
-:where(ini-efb-a380-int, ini-efb-a380-ext) .tabs--sidebar > .tabs__header > .tab-item {
+:where(ini-efb-a380-int, ini-efb-a380-ext, ini-efb-a350-v2) .tabs--sidebar > .tabs__header > .tab-item {
   flex: none;
   align-self: stretch;
 }
-/* A380 Enroute Charts can show the aircraft marker even when every basemap tile
+/* iniBuilds Enroute Charts can show the aircraft marker even when every basemap tile
    failed. Keep the status within the map and clear it as soon as imagery loads. */
-:where(ini-efb-a380-int, ini-efb-a380-ext) .page-charts .leaflet-container:not([data-lefb-aerial]):has(img.leaflet-tile[data-efb-lan-tile="failed"]):not(:has(img.leaflet-tile[data-efb-lan-tile-display="loaded"], img.leaflet-tile-loaded:not([data-efb-lan-tile])))::after {
+:where(ini-efb-a380-int, ini-efb-a380-ext, ini-efb-a350-v2) .page-charts .leaflet-container:not([data-lefb-aerial]):has(img.leaflet-tile[data-efb-lan-tile="failed"]):not(:has(img.leaflet-tile[data-efb-lan-tile-display="loaded"], img.leaflet-tile-loaded:not([data-efb-lan-tile])))::after {
   content: "Map tiles unavailable on LAN";
   position: absolute;
   bottom: .75em;
@@ -165,7 +165,7 @@ pmdg-tablet {display:block;height:var(--efb-lan-view-height,100%);width:var(--ef
 .efb-lan-map-error {position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#383e42;color:#f0c46a;font:24px/1.4 Arial,sans-serif;text-align:center;pointer-events:none}
 .efb-lan-map-error[hidden] {display:none!important}
 
-/* The A380's flight plan, symbols and controls sit above the native aerial image. */
+/* The iniBuilds flight plan, symbols and controls sit above the native aerial image. */
 [data-lefb-aerial] {isolation:isolate;overflow:hidden}
 [data-lefb-airport-surface] .leaflet-tile-pane {visibility:hidden;}
 [data-lefb-aerial-image]::before {
@@ -177,4 +177,23 @@ pmdg-tablet {display:block;height:var(--efb-lan-view-height,100%);width:var(--ef
 [data-lefb-aerial]::after {
   content:attr(data-lefb-aerial);position:absolute;bottom:4px;left:5px;z-index:450;pointer-events:none;
   color:white;background:rgba(20,30,38,.8);padding:2px 6px;border-radius:3px;font:12px/1.4 Arial,sans-serif;
+}
+/* Keep iniBuilds overlays and controls above the optional LAN-only basemap. */
+.ini-efb .tab-enroute .efb-lan-map-ini {
+  position:absolute;inset:0;z-index:0;pointer-events:none;opacity:0;translate:var(--lefb-pan,none);
+}
+.efb-lan-map-ini iframe {pointer-events:none}
+.ini-efb .tab-enroute .efb-lan-map-ini.is-ready {opacity:1}
+.ini-efb .tab-enroute .leaflet-container:has(> .efb-lan-map-ini.is-ready:not([hidden])) .leaflet-tile-pane {visibility:hidden}
+.ini-efb .tab-enroute .leaflet-container:has(> .efb-lan-map-ini.is-ready:not([hidden]))::before,
+.ini-efb .tab-enroute .leaflet-container:has(> .efb-lan-map-ini.is-ready:not([hidden]))::after {display:none!important}
+.ini-efb .charts-chart-viewer__image:has(img[data-lefb-sheet="unavailable"]) .plane-marker {display:none!important}
+.ini-efb .charts-chart-viewer__image:has(img[data-lefb-sheet="unavailable"])::after {
+  content:"Chart unavailable on this device. View it on the cockpit EFB.";
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  padding:6%;text-align:center;font:3rem/1.5 Arial,sans-serif;white-space:pre-line;
+  color:#e2ebf0;background:#18232e;z-index:3;pointer-events:none;
+}
+.ini-efb .terminal-charts-section[data-charttype="0"] .charts-chart-viewer__image:has(img[data-lefb-sheet-error="chart-no-encoder"])::after {
+  content:"Lido chart available on the cockpit EFB only.\A Select Navigraph in EFB settings to use LAN charts.";
 }

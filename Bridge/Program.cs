@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -43,6 +44,7 @@ async Task Run() {
  app.UseWebSockets(new WebSocketOptions {KeepAliveInterval=TimeSpan.FromSeconds(20)});
  var hosts=new ConcurrentDictionary<string,Peer>(); var clients=new ConcurrentDictionary<Guid,Peer>();
  var parkedArtwork=new Dictionary<string,Dictionary<string,NativeResources.Resource>>();
+ var webRevision=WebRevision(Path.Combine(root,"web"));
  var contentTypes=new FileExtensionContentTypeProvider();
  bool OriginOk(HttpContext c) { var o=c.Request.Headers.Origin.ToString(); return Uri.TryCreate(o,UriKind.Absolute,out var u) && u.Scheme==c.Request.Scheme && u.Authority.Equals(c.Request.Host.Value,StringComparison.OrdinalIgnoreCase); }
  async Task Send(Peer p,object obj) { try { await p.Send(JsonSerializer.Serialize(obj)); } catch { p.Socket.Abort(); } }
@@ -159,7 +161,16 @@ async Task Run() {
    await SyncApps(peer);await Notify(side,new {type="host",online=true});
    await Send(peer,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});await MapSubscribers(side);
   }
-  else {clients[id]=peer;await SyncApps(peer);await Send(peer,new {type="ping",now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()});await Send(peer,new {type="host",online=hosts.ContainsKey(side)});if(hosts.TryGetValue(side,out var h)){await Send(h,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});await Send(h,new {type="resync"});}}
+  else {
+   await Send(peer,new {type="ping",now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),webRevision});
+   clients[id]=peer;
+   await SyncApps(peer);
+   await Send(peer,new {type="host",online=hosts.ContainsKey(side)});
+   if(hosts.TryGetValue(side,out var h)){
+    await Send(h,new {type="subscribers",count=clients.Values.Count(p=>p.Side==side)});
+    await Send(h,new {type="resync"});
+   }
+  }
   try {
    while(socket.State==WebSocketState.Open) {
     var text=await Receive(socket,c.RequestAborted);if(text==null)break;
@@ -192,7 +203,7 @@ async Task Run() {
       var age=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-stamp;
       if(age>3000 || age < -500)continue;
       var ev=msg.GetProperty("event").GetString();
-      if(ev is not ("tap" or "ini-zoom" or "click" or "input" or "change" or "scroll" or "view-scroll" or "view-map" or "map-camera" or "view-map-zoom" or "view-chart-zoom" or "keydown" or "keyup" or "mousedown" or "mouseup" or "mousemove"))continue;
+      if(ev is not ("tap" or "ini-zoom" or "ini-pan" or "click" or "input" or "change" or "scroll" or "view-scroll" or "view-map" or "map-camera" or "view-map-zoom" or "view-chart-zoom" or "keydown" or "keyup" or "mousedown" or "mouseup" or "mousemove"))continue;
       if(!peer.AllowAction())continue;
       await Send(target,msg);
      }
@@ -236,8 +247,20 @@ async Task Run() {
  await app.RunAsync();
 }
 static async Task<string?> Receive(WebSocket ws,CancellationToken token){using var ms=new MemoryStream();var bytes=new byte[65536];while(true){var r=await ws.ReceiveAsync(bytes,token);if(r.MessageType==WebSocketMessageType.Close)return null;if(r.MessageType!=WebSocketMessageType.Text||ms.Length+r.Count>8*1024*1024)throw new JsonException("Message too large");ms.Write(bytes,0,r.Count);if(r.EndOfMessage)return Encoding.UTF8.GetString(ms.ToArray());}}
+// Compute once per bridge startup. Preview builds can share a version number
+// while shipping different JS, CSS or nested map pages.
+static string WebRevision(string web) {
+ using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+ var options=new EnumerationOptions { RecurseSubdirectories=true, AttributesToSkip=FileAttributes.ReparsePoint };
+ foreach(var file in Directory.EnumerateFiles(web,"*",options).Order(StringComparer.Ordinal)){
+  hash.AppendData(Encoding.UTF8.GetBytes(Path.GetRelativePath(web,file).Replace('\\','/')+"\0"));
+  using var stream=File.OpenRead(file);
+  hash.AppendData(SHA256.HashData(stream));
+ }
+ return Convert.ToHexStringLower(hash.GetHashAndReset().AsSpan(0,16));
+}
 static void SynchronizeHostConfig(Config cfg) {
- var relative="html_ui/Pages/VCockpit/Instruments/PMDGTablet/lan-bridge/lan-bridge-config.js";
+ var relative="html_ui/Pages/VCockpit/Instruments/lEFB/lan-bridge/lan-bridge-config.js";
  var file=Path.Combine(cfg.PackagePath,relative);
  if(!File.Exists(file))throw new Exception("Install the bridge-enabled EFB package before starting the bridge.");
  var script="window.EFB_LAN_CONFIG = "+JsonSerializer.Serialize(new {enabled=true,port=cfg.Port,hostKey=cfg.HostKey})+";";
