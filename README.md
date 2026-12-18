@@ -6,11 +6,11 @@ LAN access sends EFB page state and user input rather than a video stream. Aircr
 
 ## Supported aircraft
 
-| Family | Models |
-| --- | --- |
+| Family | Models                                                                                |
+| --- |---------------------------------------------------------------------------------------|
 | PMDG 737 | 737-600, 737-700, 737-800, and 737-900, including 737-900ER and the supplied variants |
-| PMDG 777 | 777-200ER, 777-200LR, 777-300ER, and 777F |
-| iniBuilds | A380 |
+| PMDG 777 | 777-200ER, 777-200LR, 777-300ER, and 777F                                             |
+| iniBuilds | A380, A350 V2                                                                         |
 
 The installer supports **MSFS 2024 only**.
 
